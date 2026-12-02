@@ -4,6 +4,9 @@
  * - Each attempt has a timeout.
  * - Network errors, timeouts, 5xx and 429 are retried with exponential
  *   backoff (with jitter); a 429's `Retry-After` replaces the backoff.
+ * - A 429 starts a cooldown shared by every call through the client: none
+ *   reaches skills.sh before it ends, and a call that would have to wait
+ *   longer than the `Retry-After` cap fails at once as rate-limited.
  * - Retries alternate between `skills.sh` and `www.skills.sh`, or go only to
  *   the user's mirror when one is configured.
  * - Every failure surfaces as a {@link SkillsShError} with a small typed kind.
@@ -122,7 +125,11 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
 function parseRetryAfter(header: string | null, now: number): number | undefined {
   if (header === null || header.trim() === '') return undefined
   const value = header.trim()
-  if (/^\d+$/.test(value)) return Number(value) * 1000
+  // An unrepresentable value (too many digits) is as good as no header.
+  if (/^\d+$/.test(value)) {
+    const ms = Number(value) * 1000
+    return Number.isSafeInteger(ms) ? ms : undefined
+  }
   const date = Date.parse(value)
   return Number.isNaN(date) ? undefined : Math.max(0, date - now)
 }
@@ -179,15 +186,20 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
   const maxBodyBytes = options.maxBodyBytes ?? 2 * 1024 * 1024
 
   const allowedOrigins = new Set(bases.map(base => new URL(base).origin))
+  /** Until when skills.sh asked every call to wait (after a 429), shared by all calls. */
+  let cooldownUntil = 0
 
   /**
    * Fetch, following redirects only within the allowed hosts (skills.sh pages
    * redirect to www.skills.sh).
-   * @returns the final response, or undefined when a redirect leaves the allowed hosts or loops.
+   * @returns the final response; undefined when a redirect leaves the allowed hosts or loops;
+   *   'cooling' when another call's rate limit started before a redirect hop could be sent.
    */
-  async function follow(url: string, signal: AbortSignal): Promise<Response | undefined> {
+  async function follow(url: string, signal: AbortSignal): Promise<Response | undefined | 'cooling'> {
     let current = url
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      // The shared cooldown also holds back redirect hops; the attempt loop waits it out.
+      if (hop > 0 && cooldownUntil > now()) return 'cooling'
       const response = await send(current, { method: 'GET', signal, redirect: 'manual' })
       const location = response.headers.get('location')
       if (response.status < 300 || response.status >= 400 || location === null) return response
@@ -205,6 +217,10 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
     const combined = signal === undefined ? timeout.signal : AbortSignal.any([signal, timeout.signal])
     try {
       const response = await follow(url, combined)
+      if (response === 'cooling') {
+        const retryAfterMs = Math.max(0, cooldownUntil - now())
+        return { ok: false, retry: true, error: new SkillsShError('rate-limited', 'skills.sh is rate-limiting requests', retryAfterMs), retryAfterMs }
+      }
       if (response === undefined) {
         return { ok: false, retry: false, error: new SkillsShError('bad-response', 'skills.sh redirected outside skills.sh') }
       }
@@ -216,13 +232,16 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
         }
         return { ok: true, body, contentType: response.headers.get('content-type') }
       }
-      // Release the connection; the body of a failure is not needed.
-      await response.body?.cancel().catch(() => {})
       if (status === 429) {
         const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'), now())
+        // Publish the cooldown before any await, so concurrent calls see it at once.
+        cooldownUntil = Math.max(cooldownUntil, now() + (retryAfterMs ?? baseDelayMs))
+        await response.body?.cancel().catch(() => {})
         const error = new SkillsShError('rate-limited', 'skills.sh is rate-limiting requests', retryAfterMs)
         return { ok: false, retry: true, error, ...retryAfterMs === undefined ? {} : { retryAfterMs } }
       }
+      // Release the connection; the body of a failure is not needed.
+      await response.body?.cancel().catch(() => {})
       if (status === 404) return { ok: false, retry: false, error: new SkillsShError('not-found', 'skills.sh has no such resource') }
       if (status >= 500) {
         // A 503 may say when to come back; the same cap as for 429 applies.
@@ -246,10 +265,24 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
     }
     let last: SkillsShError | undefined
     for (let index = 0; index < maxAttempts; index++) {
+      let delay = 0
       if (index > 0 && last !== undefined) {
         // Retry-After replaces the backoff; the attempt loop already checked the cap.
-        const backoff = Math.min(maxDelayMs, baseDelayMs * 2 ** (index - 1) * (0.5 + random()))
-        await sleep(last.retryAfterMs ?? Math.round(backoff), signal)
+        delay = last.retryAfterMs ?? Math.round(Math.min(maxDelayMs, baseDelayMs * 2 ** (index - 1) * (0.5 + random())))
+      }
+      // A rate limit seen by any call holds back every call through this client. Another call
+      // may extend it while this one sleeps, so check again after each wait.
+      for (;;) {
+        const target = cooldownUntil
+        const cooling = target - now()
+        if (cooling > maxRetryAfterMs) {
+          throw new SkillsShError('rate-limited', 'skills.sh asked to wait before more requests', cooling)
+        }
+        const wait = Math.max(delay, cooling)
+        delay = 0
+        if (wait <= 0) break
+        await sleep(wait, signal)
+        if (cooldownUntil <= target) break
       }
       const result = await attempt(`${bases[index % bases.length]}${path}`, signal)
       if (result.ok) return result

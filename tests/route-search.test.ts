@@ -75,6 +75,14 @@ describe('search over the route', () => {
       body: { ok: false, error: { code: 'skills-sh/rate-limited' } },
     })
   })
+
+  it('passes on how long skills.sh asked to wait', async () => {
+    const { send } = routeOver(async () => Response.json({}, { status: 429, headers: { 'retry-after': '120' } }))
+    expect(await send({ method: 'search', payload: { query: 'react' } })).toMatchObject({
+      status: 502,
+      body: { ok: false, error: { code: 'skills-sh/rate-limited', retryAfterMs: 120_000 } },
+    })
+  })
 })
 
 describe('the describe method over the route', () => {
