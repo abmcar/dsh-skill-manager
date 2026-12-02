@@ -45,7 +45,15 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
     <section aria-labelledby="skill-manager-title" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <h2 id="skill-manager-title" style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{t('title')}</h2>
       {state.status === 'loading' && <p role="status">{t('loading')}</p>}
-      {state.status === 'ready' && (
+      {state.status === 'ready' && state.info.status === 'unsupported' && (
+        <div role="alert">
+          <p style={{ margin: 0 }}>{t('unsupportedHomes')}</p>
+          <ul style={{ margin: 0 }}>
+            {state.info.skillDirs.map(dir => <li key={dir}><code>{dir}</code></li>)}
+          </ul>
+        </div>
+      )}
+      {state.status === 'ready' && state.info.status === 'ok' && (
         <dl style={{ margin: 0 }}>
           <dt style={{ opacity: 0.7, fontSize: 12 }}>{t('skillDirLabel')}</dt>
           <dd style={{ margin: 0 }}><code data-testid="skill-dir">{state.info.skillDir}</code></dd>

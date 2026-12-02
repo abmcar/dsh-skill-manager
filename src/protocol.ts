@@ -10,10 +10,37 @@
 /** Absolute path of the plugin's route, below DSH's shared `/api` channel. */
 export const ROUTE_PATH = '/api/skill-manager'
 
-/** Facts about the Skill Manager returned by the `info` method. */
-export interface SkillManagerInfo {
-  /** Absolute path of the DSH skill directory (`$DSH_HOME` or `~/.dsh`, plus `/skills`). */
-  readonly skillDir: string
+/**
+ * Facts about the Skill Manager returned by the `info` method: the DSH skill
+ * directory, or why the plugin cannot tell which directory DSH scans.
+ */
+export type SkillManagerInfo =
+  | {
+    readonly status: 'ok'
+    /** Absolute DSH skill directory: the scanned DSH home plus `/skills`. */
+    readonly skillDir: string
+  }
+  | {
+    readonly status: 'unsupported'
+    /** Active skill providers scan different DSH homes, so no single DSH skill directory exists. */
+    readonly reason: 'conflicting-dsh-homes'
+    /** The distinct directories the providers scan, sorted. */
+    readonly skillDirs: readonly string[]
+  }
+
+/**
+ * Whether a value has the shape of {@link SkillManagerInfo}.
+ * @param value - an untrusted `info` result value.
+ * @returns true when every field the page reads is present and typed.
+ */
+export function isSkillManagerInfo(value: unknown): value is SkillManagerInfo {
+  if (typeof value !== 'object' || value === null) return false
+  const info = value as { status?: unknown; skillDir?: unknown; reason?: unknown; skillDirs?: unknown }
+  if (info.status === 'ok') return typeof info.skillDir === 'string'
+  return info.status === 'unsupported'
+    && info.reason === 'conflicting-dsh-homes'
+    && Array.isArray(info.skillDirs)
+    && info.skillDirs.every(dir => typeof dir === 'string')
 }
 
 /** Every method: its request payload and its success value. */

@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 // Type-only: the Host `ctx.connection` merge.
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { registerSkillManagerRoute } from './route.ts'
+import { skillFilesystemHomes, type LoaderLike } from './skill-filesystem-homes.ts'
 import { SkillManager, resolveSkillDir } from './skill-manager.ts'
 
 export { ROUTE_PATH } from './protocol.ts'
@@ -23,7 +24,10 @@ export const name = 'dsh-skill-manager'
  * @param ctx - Host plugin context.
  */
 export function apply(ctx: Context): void {
-  const manager = new SkillManager({ skillDir: resolveSkillDir() })
+  // Resolved per call: the skill providers can mount, restart or change config after this plugin.
+  const manager = new SkillManager({
+    skillDir: () => resolveSkillDir(skillFilesystemHomes(ctx.get('loader') as LoaderLike | undefined)),
+  })
   ctx.inject(['connection'], (scope) => {
     // Own the route's lifetime explicitly: Connection's registry records the
     // route against its own context, so unloading this plugin must remove it.

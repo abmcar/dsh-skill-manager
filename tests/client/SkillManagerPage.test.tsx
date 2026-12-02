@@ -23,7 +23,7 @@ function fakeApi(...results: Array<Awaited<ReturnType<SkillManagerApi['call']>> 
 
 describe('SkillManagerPage', () => {
   it('shows the DSH skill directory fetched from the Host', async () => {
-    render(<SkillManagerPage t={t} api={fakeApi({ ok: true, value: { skillDir: '/home/me/.dsh/skills' } })} />)
+    render(<SkillManagerPage t={t} api={fakeApi({ ok: true, value: { status: 'ok', skillDir: '/home/me/.dsh/skills' } })} />)
     expect(await screen.findByText('/home/me/.dsh/skills')).toBeTruthy()
     expect(screen.getByText('DSH skill directory')).toBeTruthy()
   })
@@ -31,7 +31,7 @@ describe('SkillManagerPage', () => {
   it('shows a failed result and recovers on retry', async () => {
     const api = fakeApi(
       { ok: false, error: { code: 'skill-manager/bad-request', message: 'invalid payload' } },
-      { ok: true, value: { skillDir: '/srv/dsh/skills' } },
+      { ok: true, value: { status: 'ok', skillDir: '/srv/dsh/skills' } },
     )
     render(<SkillManagerPage t={t} api={api} />)
     expect((await screen.findByRole('alert')).textContent).toContain('invalid payload')
@@ -42,5 +42,15 @@ describe('SkillManagerPage', () => {
   it('shows a transport failure instead of hanging on loading', async () => {
     render(<SkillManagerPage t={t} api={fakeApi(new Error('HTTP 502'))} />)
     expect((await screen.findByRole('alert')).textContent).toContain('HTTP 502')
+  })
+  it('reports an unsupported setup instead of showing one of several directories', async () => {
+    render(<SkillManagerPage t={t} api={fakeApi({
+      ok: true,
+      value: { status: 'unsupported', reason: 'conflicting-dsh-homes', skillDirs: ['/a/skills', '/b/skills'] },
+    })} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('/a/skills')
+    expect(alert.textContent).toContain('/b/skills')
+    expect(screen.queryByTestId('skill-dir')).toBeNull()
   })
 })

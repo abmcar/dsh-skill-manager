@@ -8,6 +8,7 @@ export type SkillManagerKey =
   | 'loading'
   | 'loadFailed'
   | 'retry'
+  | 'unsupportedHomes'
 
 export const en: Record<SkillManagerKey, string> = {
   nav: 'Skill Manager',
@@ -16,6 +17,7 @@ export const en: Record<SkillManagerKey, string> = {
   loading: 'Loading…',
   loadFailed: 'Could not reach the Skill Manager: {message}',
   retry: 'Retry',
+  unsupportedHomes: 'DSH scans skills from more than one DSH home, so the Skill Manager cannot tell where to install. Configure every skill provider with the same dshHome. Directories found:',
 }
 
 export const zh: Record<SkillManagerKey, string> = {
@@ -25,4 +27,5 @@ export const zh: Record<SkillManagerKey, string> = {
   loading: '加载中…',
   loadFailed: '无法连接技能管理：{message}',
   retry: '重试',
+  unsupportedHomes: 'DSH 从多个 DSH 主目录扫描技能，技能管理无法确定安装位置。请为所有技能提供者配置相同的 dshHome。检测到的目录：',
 }
