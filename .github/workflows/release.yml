@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -35,6 +37,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A prerelease suffix (v1.1.0-rc.1) must not become releases/latest.
+          # Abort if the tag was moved while this run was building.
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" -q .sha)
+          test "$remote" = "$(git rev-parse HEAD)"
           flag=""
-          case "$GITHUB_REF_NAME" in *-*) flag="--prerelease" ;; esac
+          case "${GITHUB_REF_NAME%%+*}" in *-*) flag="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/dsh-skill-manager.tgz --title "$GITHUB_REF_NAME" --generate-notes $flag
