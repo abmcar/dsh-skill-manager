@@ -17,7 +17,7 @@ The part of a Skill ID before the slug, as reported by skills.sh: usually a GitH
 _Avoid_: Origin, repo
 
 **Installable**:
-A skill whose Snapshot skills.sh serves through its download API. Today that is only GitHub-backed Sources. Other search results are shown but cannot be installed.
+A skill whose Source is of a kind the skills.sh download API supports. Today that means GitHub-backed Sources (`owner/repo`). Other search results are shown but cannot be installed. Whether a given Snapshot is currently served is a separate question (see Source gone).
 
 **DSH skill directory**:
 The `skills` directory under the resolved DSH home (`$DSH_HOME/skills`, default `~/.dsh/skills`) that DSH scans for user skills, and the only place the plugin writes.
@@ -54,5 +54,5 @@ An Installable Skill ID that skills.sh no longer serves. This can be found when 
 _Avoid_: Deleted, broken
 
 **Conflict**:
-An install whose target folder already exists and does not belong to a managed skill with the same Skill ID. That covers any unmanaged folder (whether or not DSH can load it) and a managed skill with a different Skill ID.
+An install whose target folder already exists and does not belong to a managed skill with the same Skill ID. That covers any unmanaged folder (whether or not DSH can load it) and a managed skill with a different Skill ID. Reserved targets (`.system`, dot-folders and the plugin's own files) are never Conflicts. They are refused outright and cannot be overwritten even with confirmation.
 _Avoid_: Duplicate (a reinstall of the same Skill ID is not a conflict)
