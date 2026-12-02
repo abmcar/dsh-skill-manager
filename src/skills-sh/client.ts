@@ -248,7 +248,7 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
     for (let index = 0; index < maxAttempts; index++) {
       if (index > 0 && last !== undefined) {
         // Retry-After replaces the backoff; the attempt loop already checked the cap.
-        const backoff = Math.min(maxDelayMs, baseDelayMs * 2 ** (index - 1)) * (0.5 + random())
+        const backoff = Math.min(maxDelayMs, baseDelayMs * 2 ** (index - 1) * (0.5 + random()))
         await sleep(last.retryAfterMs ?? Math.round(backoff), signal)
       }
       const result = await attempt(`${bases[index % bases.length]}${path}`, signal)

@@ -19,6 +19,8 @@ function toResult(raw: unknown): SearchResult | undefined {
   if (typeof id !== 'string' || typeof source !== 'string' || typeof skillId !== 'string') return undefined
   // The ID must be exactly `<source>/<slug>`, so the page link and later downloads name the same skill.
   if (source === '' || skillId === '' || skillId.includes('/') || id !== `${source}/${skillId}`) return undefined
+  // A lone surrogate cannot be percent-encoded into the page URL.
+  if (!id.isWellFormed()) return undefined
   return {
     id,
     source,

@@ -100,6 +100,13 @@ describe('skills.sh network client: retries and host fallback', () => {
     expect(fake.urls).toEqual(['https://www.skills.sh/api/x', 'https://skills.sh/api/x', 'https://www.skills.sh/api/x'])
   })
 
+  it('keeps the jittered backoff under the ceiling', async () => {
+    const fake = fakeSkillsSh(json({}, 500), json({ ok: 1 }))
+    const client = createSkillsShClient(fake.options({ baseDelayMs: 1000, maxDelayMs: 1000, random: () => 0.99 }))
+    await client.getJson('/api/x')
+    expect(fake.sleeps).toEqual([1000])
+  })
+
   it('gives up with a network error after the last attempt', async () => {
     const fake = fakeSkillsSh(json({}, 500), json({}, 500), json({}, 500))
     const client = createSkillsShClient(fake.options({ maxAttempts: 3 }))

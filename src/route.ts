@@ -97,7 +97,9 @@ async function handle(manager: SkillManager, request: Request): Promise<Response
   try {
     return reply(200, { ok: true, value: await entry.run(manager, parsed.value, request.signal) })
   } catch (error: unknown) {
-    if (request.signal.aborted) throw error
+    // The page cancelled the call (a newer keystroke, or it closed). Nobody reads
+    // this answer; finishing quietly keeps routine cancellations out of DSH's warning log.
+    if (request.signal.aborted) return failure(499, 'skill-manager/cancelled', 'request cancelled by the page')
     // skills.sh failures keep their typed kind, so the page can render each one.
     if (error instanceof SkillsShError) return failure(502, `skills-sh/${error.kind}`, error.message)
     return failure(500, 'skill-manager/internal', error instanceof Error ? error.message : String(error))

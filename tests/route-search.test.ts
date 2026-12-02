@@ -111,3 +111,26 @@ describe('the describe method over the route', () => {
     })
   })
 })
+
+describe('cancelled calls', () => {
+  it('finish quietly when the page has gone', async () => {
+    const controller = new AbortController()
+    const skillsSh = createSkillsShClient({
+      fetch: async (_input, init) => new Promise<Response>((_resolve, reject) => {
+        if (init.signal?.aborted) reject(init.signal.reason as Error)
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error))
+      }),
+    })
+    const route = createSkillManagerRoute(new SkillManager({ skillDir: '/tmp/dsh/skills', skillsSh }))
+    const started = route.fetch(new Request(`http://dsh.invalid${ROUTE_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ method: 'search', payload: { query: 'react' } }),
+      signal: controller.signal,
+    }))
+    setTimeout(() => controller.abort(), 5)
+    const response = await started
+    expect(response.status).toBe(499)
+    expect(await response.json()).toMatchObject({ ok: false, error: { code: 'skill-manager/cancelled' } })
+  })
+})

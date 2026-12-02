@@ -131,6 +131,7 @@ export type RpcErrorCode =
   | 'skill-manager/bad-request'
   | 'skill-manager/unknown-method'
   | 'skill-manager/internal'
+  | 'skill-manager/cancelled'
   | 'skills-sh/network'
   | 'skills-sh/rate-limited'
   | 'skills-sh/not-found'

@@ -106,12 +106,8 @@ function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[])
   // Refs are read in effects and handlers only.
   const known = useRef(descriptions)
   useEffect(() => { known.current = descriptions }, [descriptions])
-  const mounted = useRef<AbortController>(undefined)
-  useEffect(() => {
-    const controller = new AbortController()
-    mounted.current = controller
-    return () => { controller.abort() }
-  }, [])
+  // The current result list's lifetime; row-requested loads share it, so a new search cancels them too.
+  const listSignal = useRef<AbortSignal>(undefined)
 
   const fetchOne = useCallback((id: string, signal: AbortSignal): void => {
     const token = Symbol(id)
@@ -131,6 +127,7 @@ function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[])
 
   useEffect(() => {
     const controller = new AbortController()
+    listSignal.current = controller.signal
     for (const result of results.filter(entry => entry.installable).slice(0, DESCRIBE_LIMIT)) {
       const state = known.current.get(result.id)
       // A pending request whose owner was cancelled will not finish; start a fresh one.
@@ -141,7 +138,7 @@ function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[])
   }, [results, fetchOne])
 
   const load = useCallback((id: string): void => {
-    const signal = mounted.current?.signal
+    const signal = listSignal.current
     if (signal !== undefined && !signal.aborted) fetchOne(id, signal)
   }, [fetchOne])
 
@@ -242,7 +239,6 @@ export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): Rea
         onChange={event => setInput(event.target.value)}
         placeholder={t('searchPlaceholder')}
         aria-label={t('searchLabel')}
-        maxLength={MAX_QUERY_LENGTH}
         style={{ padding: '6px 8px', font: 'inherit' }}
       />
       {state.status === 'idle' && <p style={{ margin: 0, opacity: 0.7 }}>{t('searchHint')}</p>}

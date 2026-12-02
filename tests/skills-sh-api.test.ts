@@ -114,6 +114,16 @@ describe('searchSkills', () => {
     expect((await searchSkills(site.client, 'ss')).results).toHaveLength(100)
   })
 
+  it('skips an ID with a lone surrogate instead of failing the search', async () => {
+    const site = fakeSite({
+      '/api/search': () => new Response(
+        '{"skills":[{"id":"a/b/c","source":"a/b","skillId":"c"},{"id":"a/b/\\ud800","source":"a/b","skillId":"\\ud800"}]}',
+        { headers: { 'content-type': 'application/json' } },
+      ),
+    })
+    expect((await searchSkills(site.client, 'ab')).results.map(result => result.id)).toEqual(['a/b/c'])
+  })
+
   it('reports bad-response when no entry of a non-empty list is readable', async () => {
     const site = fakeSite({ '/api/search': () => Response.json({ skills: [{ name: 'x' }, { id: 1 }] }) })
     await expect(searchSkills(site.client, 'ab')).rejects.toMatchObject({ kind: 'bad-response' })
