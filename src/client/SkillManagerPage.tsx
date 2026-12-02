@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { SkillManagerInfo } from '../protocol.ts'
 import type { SkillManagerKey } from './locales.ts'
-import type { SkillManagerRpc } from './rpc-client.ts'
+import type { SkillManagerApi } from './api-client.ts'
 
-/** Props the page needs; the Settings slot supplies `t`, the registration supplies `rpc`. */
+/** Props the page needs; the Settings slot supplies `t`, the registration supplies `api`. */
 export interface SkillManagerPageProps {
   readonly t: (key: SkillManagerKey, params?: Record<string, string | number>) => string
-  readonly rpc: SkillManagerRpc
+  readonly api: SkillManagerApi
 }
 
 type Outcome =
@@ -16,10 +16,10 @@ type Outcome =
 
 /**
  * Render the page: for now, the DSH skill directory read from the Host.
- * @param props - translator and RPC face.
+ * @param props - translator and Host API.
  * @returns the page content.
  */
-export function SkillManagerPage({ t, rpc }: SkillManagerPageProps): ReactNode {
+export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
   const [attempt, setAttempt] = useState(0)
   // The outcome remembers which attempt produced it; a newer attempt shows as loading.
   const [result, setResult] = useState<{ readonly attempt: number; readonly outcome: Outcome }>()
@@ -30,14 +30,14 @@ export function SkillManagerPage({ t, rpc }: SkillManagerPageProps): ReactNode {
     const settle = (outcome: Outcome): void => {
       if (!controller.signal.aborted) setResult({ attempt, outcome })
     }
-    rpc.call('info', undefined, controller.signal).then(
+    api.call('info', undefined, controller.signal).then(
       value => settle(value.ok
         ? { status: 'ready', info: value.value }
         : { status: 'failed', message: value.error.message }),
       (error: unknown) => settle({ status: 'failed', message: error instanceof Error ? error.message : String(error) }),
     )
     return () => { controller.abort() }
-  }, [rpc, attempt])
+  }, [api, attempt])
 
   const state = result?.attempt === attempt ? result.outcome : { status: 'loading' as const }
 
