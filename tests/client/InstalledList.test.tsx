@@ -17,7 +17,7 @@ const record = (id: string): ManagedSkill => ({
   id, source: id.split('/').slice(0, 2).join('/'), folder: id.split('/')[2] ?? '', snapshotHash: 's', localHash: 'l', files: {},
   installedAt: '2026-12-02T12:00:00.000Z', updatedAt: '2026-12-02T12:00:00.000Z',
 })
-const row = (id: string, local: LocalState): ManagedSkillStatus => ({ skill: record(id), local })
+const row = (id: string, local: LocalState, remote: ManagedSkillStatus['remote'] = null): ManagedSkillStatus => ({ skill: record(id), local, remote })
 
 type Handler = (payload: unknown) => unknown
 
@@ -175,7 +175,7 @@ describe('InstalledList', () => {
   })
 
   it('shows a hand-edited install time as written instead of failing', async () => {
-    renderList({ list: () => ok({ skills: [{ skill: { ...record('a/b/pdf'), installedAt: 'yesterday' }, local: 'unchanged' }] }) })
+    renderList({ list: () => ok({ skills: [{ skill: { ...record('a/b/pdf'), installedAt: 'yesterday' }, local: 'unchanged', remote: null }] }) })
     expect((await screen.findByRole('listitem', { name: 'a/b/pdf' })).textContent).toContain('yesterday')
   })
 

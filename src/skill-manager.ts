@@ -9,11 +9,11 @@ import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { readManifest, writeManifest } from './manifest.ts'
-import type { InstallConfirmation, InstallRequest, InstallResult, LocalState, ManagedList, ManagedSkill, ManagedSkillList, SearchResponse, SkillDescription, SkillManagerInfo, UninstallRequest, UninstallResult } from './protocol.ts'
+import type { InstallConfirmation, InstallRequest, InstallResult, LocalState, ManagedList, ManagedSkill, ManagedSkillList, RemoteStatus, RpcErrorCode, SearchResponse, SkillDescription, SkillManagerInfo, UninstallRequest, UninstallResult, UpdateCheckFailure, UpdateCheckResult, UpdateRequest, UpdateResult } from './protocol.ts'
 import { parseSkillId } from './skill-id.ts'
-import { InvalidSnapshotError, hashSkillFolder, parseSnapshot, writeSnapshot } from './snapshot.ts'
+import { InvalidSnapshotError, hashSkillFolder, parseSnapshot, writeSnapshot, type Snapshot } from './snapshot.ts'
 import { describeSkill, searchSkills } from './skills-sh/api.ts'
-import { createSkillsShClient, type SkillsShClient } from './skills-sh/client.ts'
+import { SkillsShError, createSkillsShClient, type SkillsShClient } from './skills-sh/client.ts'
 
 /** Construction options for {@link SkillManager}. */
 export interface SkillManagerOptions {
@@ -65,6 +65,8 @@ export class SkillManager {
   readonly #skillDir: string
   readonly #skillsSh: SkillsShClient
   readonly #now: () => Date
+  /** Last update check per Skill ID: the Snapshot hash skills.sh served, or null for Source gone. */
+  readonly #remote = new Map<string, { readonly latestHash: string | null; readonly checkedAt: string }>()
   /** Serializes every operation that writes, so two never interleave. */
   #queue: Promise<unknown> = Promise.resolve()
 
@@ -142,7 +144,7 @@ export class SkillManager {
   async list(): Promise<ManagedSkillList> {
     const { skills } = await readManifest(this.#skillDir)
     const sorted = [...skills].sort((a, b) => a.id.localeCompare(b.id))
-    return { skills: await Promise.all(sorted.map(async skill => ({ skill, local: await this.#localState(skill) }))) }
+    return { skills: await Promise.all(sorted.map(async skill => ({ skill, local: await this.#localState(skill), remote: this.#remoteOf(skill) }))) }
   }
 
   /**
@@ -199,7 +201,7 @@ export class SkillManager {
     try {
       await rename(folder, removed)
       // An edit saved after the check but before the move is caught here, on the files actually staged.
-      if (discardEdits !== true && !await this.#matches(skill, removed)) {
+      if (discardEdits !== true && !await folderMatches(removed, skill.localHash)) {
         await restore()
         return { status: 'confirm', local: 'modified' }
       }
@@ -216,14 +218,6 @@ export class SkillManager {
     }
   }
 
-  /** Whether a folder still matches a skill's Local content hash. */
-  async #matches(skill: ManagedSkill, folder: string): Promise<boolean> {
-    try {
-      return (await hashSkillFolder(folder)).localHash === skill.localHash
-    } catch {
-      return false
-    }
-  }
 
   /** Refuse to delete a folder that another Manifest entry also resolves to (a case alias on a case-insensitive disk). */
   async #refuseSharedFolder(skill: ManagedSkill, skills: readonly ManagedSkill[], folder: string): Promise<void> {
@@ -262,7 +256,90 @@ export class SkillManager {
    * @throws {ManifestError} when the Manifest cannot be read.
    */
   install(request: InstallRequest, signal?: AbortSignal): Promise<InstallResult> {
-    return this.#exclusive(() => this.#install(request, signal))
+    // Without an expected hash, #install never reports 'edited'.
+    return this.#exclusive(async () => await this.#install(request, signal) as InstallResult)
+  }
+
+  /**
+   * Download and validate a Snapshot. A not-found answer marks the skill Source gone.
+   * @throws {SkillsShError} or {InvalidSnapshotError}.
+   */
+  async #download(id: string, signal: AbortSignal | undefined): Promise<Snapshot> {
+    try {
+      return parseSnapshot(await this.#skillsSh.getJson(`/api/download/${id}`, signal))
+    } catch (error: unknown) {
+      if (error instanceof SkillsShError && error.kind === 'not-found') {
+        this.#remote.set(id, { latestHash: null, checkedAt: this.#now().toISOString() })
+      }
+      throw error
+    }
+  }
+
+  /** What a skill's last update check says, derived against its current record. */
+  #remoteOf(skill: ManagedSkill): RemoteStatus | null {
+    const check = this.#remote.get(skill.id)
+    if (check === undefined) return null
+    const state = check.latestHash === null ? 'source-gone' : check.latestHash === skill.snapshotHash ? 'up-to-date' : 'update-available'
+    return { state, checkedAt: check.checkedAt }
+  }
+
+  /**
+   * Check every Managed skill for an update: download its current Snapshot and
+   * compare the Snapshot hash. Not found marks it Source gone. Any other failure
+   * is reported per skill and leaves its last known state unchanged. Nothing on
+   * disk changes. Results stay in memory and are served by {@link list}.
+   * @param signal - aborts the remaining downloads.
+   * @returns the check time, the per-skill failures and the refreshed list.
+   */
+  async checkUpdates(signal?: AbortSignal): Promise<UpdateCheckResult> {
+    const { skills } = await readManifest(this.#skillDir)
+    const checkedAt = this.#now().toISOString()
+    const failed: UpdateCheckFailure[] = []
+    for (const skill of skills) {
+      signal?.throwIfAborted()
+      try {
+        const snapshot = parseSnapshot(await this.#skillsSh.getJson(`/api/download/${skill.id}`, signal))
+        this.#remote.set(skill.id, { latestHash: snapshot.hash, checkedAt })
+      } catch (error: unknown) {
+        if (signal?.aborted) throw error
+        if (error instanceof SkillsShError && error.kind === 'not-found') this.#remote.set(skill.id, { latestHash: null, checkedAt })
+        else failed.push({ id: skill.id, ...describeFailure(error) })
+      }
+    }
+    return { checkedAt, failed, skills: (await this.list()).skills }
+  }
+
+  /**
+   * Update one Managed skill to its current Snapshot, replacing the folder atomically.
+   *
+   * Without `confirmed`, or with local edits (or an unreadable folder) not
+   * acknowledged by `discardEdits`, nothing changes and a confirmation naming
+   * the local state is returned. Any failure leaves the previous folder and
+   * Manifest entry as they were.
+   * @param request - the Skill ID and what the user confirmed.
+   * @param signal - aborts the download.
+   * @throws {SkillsShError} (`not-found` also marks the skill Source gone), {InvalidSnapshotError},
+   *   {SkillManagerError} (`not-managed`, `unsafe-folder`, `rollback-failed`), {ManifestError}.
+   */
+  update(request: UpdateRequest, signal?: AbortSignal): Promise<UpdateResult> {
+    return this.#exclusive(() => this.#update(request, signal))
+  }
+
+  async #update({ id, confirmed, discardEdits }: UpdateRequest, signal: AbortSignal | undefined): Promise<UpdateResult> {
+    const { skills } = await readManifest(this.#skillDir)
+    const skill = skills.find(entry => entry.id === id)
+    if (skill === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
+    if (this.#folderOf(skill) === undefined) {
+      throw new SkillManagerError('unsafe-folder', `the Manifest entry for ${id} names the folder ${JSON.stringify(skill.folder)}, which Skill Manager will not touch`)
+    }
+    const local = await this.#localState(skill)
+    if (confirmed !== true || ((local === 'modified' || local === 'unreadable') && discardEdits !== true)) return { status: 'confirm', local }
+    const expected = local === 'unchanged' && discardEdits !== true ? skill.localHash : undefined
+    const result = await this.#install({ id, overwrite: 'reinstall' }, signal, expected)
+    if (result === 'edited') return { status: 'confirm', local: 'modified' }
+    // The folder changed hands meanwhile; the search tab explains the Conflict.
+    if (result.status === 'confirm') throw new SkillManagerError('unsafe-folder', `the folder ${JSON.stringify(skill.folder)} no longer belongs to ${id}`)
+    return { status: 'updated', skill: result.skill }
   }
 
   /** Read who owns the target folder now, and whether it exists. */
@@ -286,7 +363,11 @@ export class SkillManager {
     return { skills, owner, occupied: stat !== undefined }
   }
 
-  async #install(request: InstallRequest, signal: AbortSignal | undefined): Promise<InstallResult> {
+  /**
+   * @param expectLocalHash - for an update: the folder being replaced must still hold exactly
+   *   these files (checked on the copy moved aside), or nothing changes and `'edited'` is returned.
+   */
+  async #install(request: InstallRequest, signal: AbortSignal | undefined, expectLocalHash?: string): Promise<InstallResult | 'edited'> {
     const { id } = request
     const parts = parseSkillId(id)
     if (parts === undefined) throw new RangeError(`skill ${JSON.stringify(id)} is not installable via skills.sh`)
@@ -300,7 +381,7 @@ export class SkillManager {
     const before = confirmationFor(request, folder, await this.#inspect(folder))
     if (before !== undefined) return before
 
-    const snapshot = parseSnapshot(await this.#skillsSh.getJson(`/api/download/${id}`, signal))
+    const snapshot = await this.#download(id, signal)
     await mkdir(skillDir, { recursive: true })
     const staging = await mkdtemp(join(skillDir, STAGING_PREFIX))
     let keepStaging = false
@@ -330,6 +411,16 @@ export class SkillManager {
       }
       const backup = join(staging, 'previous')
       if (state.occupied) await rename(target, backup)
+      // An edit saved since the user confirmed is caught on the files actually moved aside.
+      if (state.occupied && expectLocalHash !== undefined && !await folderMatches(backup, expectLocalHash)) {
+        try {
+          await rename(backup, target)
+        } catch {
+          keepStaging = true
+          throw new SkillManagerError('rollback-failed', `update stopped and the previous folder could not be put back; it is kept at ${backup}`)
+        }
+        return 'edited'
+      }
       try {
         await rename(payload, target)
         try {
@@ -351,12 +442,30 @@ export class SkillManager {
         }
         throw error
       }
+      this.#remote.set(id, { latestHash: snapshot.hash, checkedAt: time })
       return { status: 'installed', skill: record }
     } finally {
       // Cleanup trouble never turns a committed install (or an earlier failure) into a different outcome.
       if (!keepStaging) await rm(staging, { recursive: true, force: true }).catch(() => {})
     }
   }
+}
+
+/** Whether a folder still holds exactly the files of a Local content hash. */
+async function folderMatches(folder: string, localHash: string): Promise<boolean> {
+  try {
+    return (await hashSkillFolder(folder)).localHash === localHash
+  } catch {
+    return false
+  }
+}
+
+/** A failed check's code and message, as the route would report it. */
+function describeFailure(error: unknown): { readonly code: RpcErrorCode; readonly message: string } {
+  const message = error instanceof Error ? error.message : String(error)
+  if (error instanceof SkillsShError) return { code: `skills-sh/${error.kind}`, message }
+  if (error instanceof InvalidSnapshotError) return { code: 'skill-manager/invalid-snapshot', message }
+  return { code: 'skill-manager/internal', message }
 }
 
 /** The target folder as found on disk and in the Manifest. */
