@@ -1,5 +1,5 @@
 /** Browser caller for the plugin's Host route (ADR-0002). */
-import { ROUTE_PATH, isJsonMediaType, isRpcResult, isSearchResponse, isSkillDescription, isSkillManagerInfo, type RpcMethod, type RpcMethods, type RpcRequest, type RpcResult } from '../protocol.ts'
+import { ROUTE_PATH, isInstallResult, isJsonMediaType, isManagedList, isRpcResult, isSearchResponse, isSkillDescription, isSkillManagerInfo, type RpcMethod, type RpcMethods, type RpcRequest, type RpcResult } from '../protocol.ts'
 
 /** Typed face of the Host route the Settings page talks to. */
 export interface SkillManagerApi {
@@ -19,6 +19,8 @@ const RESPONSE_GUARDS: { readonly [M in RpcMethod]: (value: unknown) => value is
   info: isSkillManagerInfo,
   search: isSearchResponse,
   describe: isSkillDescription,
+  install: isInstallResult,
+  managed: isManagedList,
 }
 
 /** The route as the page requests it: document-relative, so a mounted Host still resolves it. */

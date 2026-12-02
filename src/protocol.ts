@@ -87,11 +87,115 @@ export function isSkillDescription(value: unknown): value is SkillDescription {
     && nullable(value.installs, 'number') && nullable(value.publisher, 'string')
 }
 
+/** One Managed skill, as the Manifest records it. */
+export interface ManagedSkill {
+  /** Skill ID, `owner/repo/slug`. */
+  readonly id: string
+  /** Source, the GitHub `owner/repo`. */
+  readonly source: string
+  /** Folder name inside the DSH skill directory (the slug). */
+  readonly folder: string
+  /** skills.sh's Snapshot hash the files were installed from. */
+  readonly snapshotHash: string
+  /** Local content hash of the files as written. */
+  readonly localHash: string
+  /** sha256 of each file as written, by relative POSIX path. */
+  readonly files: Readonly<Record<string, string>>
+  /** ISO 8601 time of the first install. */
+  readonly installedAt: string
+  /** ISO 8601 time of the last install or update. */
+  readonly updatedAt: string
+}
+
+/**
+ * What the user confirmed may be overwritten. Without it the Host never
+ * replaces an existing folder; it answers with a {@link InstallConfirmation}.
+ * - `reinstall`: the folder holds the same Managed skill.
+ * - `conflict`: the folder holds an unmanaged skill, or a Managed skill with another Skill ID.
+ */
+export const OVERWRITE_INTENTS = ['reinstall', 'conflict'] as const
+
+/** One of {@link OVERWRITE_INTENTS}. */
+export type OverwriteIntent = typeof OVERWRITE_INTENTS[number]
+
+/** Payload of an `install` call. */
+export interface InstallRequest {
+  /** An Installable Skill ID. */
+  readonly id: string
+  /** What the user confirmed may be overwritten; absent on a first attempt. */
+  readonly overwrite?: OverwriteIntent
+  /**
+   * With `conflict`: the Skill ID of the Managed owner named in the confirmation
+   * the user accepted; absent when it named an unmanaged folder. A different
+   * owner now means a new confirmation.
+   */
+  readonly owner?: string
+}
+
+/** Who currently owns a Conflict's folder. */
+export type ConflictOwner =
+  | { readonly kind: 'unmanaged' }
+  | { readonly kind: 'managed'; readonly id: string }
+
+/** The install needs the user's confirmation first; nothing was downloaded or written. */
+export type InstallConfirmation =
+  | { readonly status: 'confirm'; readonly reason: 'reinstall'; readonly folder: string }
+  | { readonly status: 'confirm'; readonly reason: 'conflict'; readonly folder: string; readonly owner: ConflictOwner }
+
+/** Result of an `install` call. */
+export type InstallResult =
+  | { readonly status: 'installed'; readonly skill: ManagedSkill }
+  | InstallConfirmation
+
+/** Result of a `managed` call: every Managed skill. */
+export interface ManagedList {
+  readonly skills: readonly ManagedSkill[]
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
+/** Whether a value is a plain JSON object (not null, not an array). */
+export const isRecord = (value: unknown): value is Record<string, unknown> => isObject(value) && !Array.isArray(value)
+
+/**
+ * Whether a value has the shape of a {@link ManagedSkill}.
+ * @param value - an untrusted Manifest entry or result value.
+ */
+export function isManagedSkill(value: unknown): value is ManagedSkill {
+  if (!isRecord(value)) return false
+  const { id, source, folder, snapshotHash, localHash, files, installedAt, updatedAt } = value
+  return isText(id) && isText(source) && isText(folder) && isText(snapshotHash) && isText(localHash)
+    && isRecord(files) && Object.values(files).every(isText) && isText(installedAt) && isText(updatedAt)
+}
+
+/**
+ * Whether a value has the shape of an {@link InstallResult}.
+ * @param value - an untrusted `install` result value.
+ */
+export function isInstallResult(value: unknown): value is InstallResult {
+  if (!isRecord(value)) return false
+  if (value.status === 'installed') return isManagedSkill(value.skill)
+  if (value.status !== 'confirm' || !isText(value.folder)) return false
+  if (value.reason === 'reinstall') return true
+  const { owner } = value
+  return value.reason === 'conflict' && isRecord(owner)
+    && (owner.kind === 'unmanaged' || (owner.kind === 'managed' && isText(owner.id)))
+}
+
+/**
+ * Whether a value has the shape of a {@link ManagedList}.
+ * @param value - an untrusted `managed` result value.
+ */
+export function isManagedList(value: unknown): value is ManagedList {
+  return isRecord(value) && Array.isArray(value.skills) && value.skills.every(isManagedSkill)
+}
+
 /** Every method: its request payload and its success value. */
 export interface RpcMethods {
   info: { readonly request: undefined; readonly response: SkillManagerInfo }
   search: { readonly request: { readonly query: string }; readonly response: SearchResponse }
   describe: { readonly request: { readonly id: string }; readonly response: SkillDescription }
+  install: { readonly request: InstallRequest; readonly response: InstallResult }
+  managed: { readonly request: undefined; readonly response: ManagedList }
 }
 
 /** Name of one method. */
@@ -132,6 +236,10 @@ export type RpcErrorCode =
   | 'skill-manager/unknown-method'
   | 'skill-manager/internal'
   | 'skill-manager/cancelled'
+  | 'skill-manager/reserved-folder'
+  | 'skill-manager/rollback-failed'
+  | 'skill-manager/invalid-snapshot'
+  | 'skill-manager/manifest'
   | 'skills-sh/network'
   | 'skills-sh/rate-limited'
   | 'skills-sh/not-found'

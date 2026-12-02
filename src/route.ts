@@ -5,9 +5,11 @@
  * {@link SkillManager}. No business logic lives here.
  */
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
-import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, ROUTE_PATH, isJsonMediaType, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, OVERWRITE_INTENTS, ROUTE_PATH, isJsonMediaType, type InstallRequest, type OverwriteIntent, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
 import { isInstallableSkillId } from './skill-id.ts'
-import type { SkillManager } from './skill-manager.ts'
+import { ManifestError } from './manifest.ts'
+import { SkillManagerError, type SkillManager } from './skill-manager.ts'
+import { InvalidSnapshotError } from './snapshot.ts'
 import { SkillsShError } from './skills-sh/client.ts'
 
 /** A method's payload validator and its dispatch onto the Skill Manager. */
@@ -42,7 +44,7 @@ function parseSearch(payload: unknown): Parsed<{ readonly query: string }> {
     : { ok: false, message: `query must be ${MIN_QUERY_LENGTH} to ${MAX_QUERY_LENGTH} characters` }
 }
 
-function parseDescribe(payload: unknown): Parsed<{ readonly id: string }> {
+function parseSkillIdPayload(payload: unknown): Parsed<{ readonly id: string }> {
   const id = stringField(payload, 'id')
   if (!id.ok) return id
   return isInstallableSkillId(id.value)
@@ -50,10 +52,26 @@ function parseDescribe(payload: unknown): Parsed<{ readonly id: string }> {
     : { ok: false, message: 'id must be an installable owner/repo/slug Skill ID' }
 }
 
+const isOverwriteIntent = (value: unknown): value is OverwriteIntent => (OVERWRITE_INTENTS as readonly unknown[]).includes(value)
+
+function parseInstall(payload: unknown): Parsed<InstallRequest> {
+  const id = parseSkillIdPayload(payload)
+  if (!id.ok) return id
+  const { overwrite, owner } = payload as { overwrite?: unknown; owner?: unknown }
+  if (owner !== undefined && owner !== null && (typeof owner !== 'string' || overwrite !== 'conflict')) {
+    return { ok: false, message: 'owner must be a Skill ID, and only with the conflict intent' }
+  }
+  if (overwrite === undefined || overwrite === null) return id
+  if (!isOverwriteIntent(overwrite)) return { ok: false, message: `overwrite must be one of ${OVERWRITE_INTENTS.join(', ')}` }
+  return { ok: true, value: typeof owner === 'string' ? { id: id.value.id, overwrite, owner } : { id: id.value.id, overwrite } }
+}
+
 const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   info: { parse: noPayload, run: manager => manager.info() },
   search: { parse: parseSearch, run: (manager, { query }, signal) => manager.search(query, signal) },
-  describe: { parse: parseDescribe, run: (manager, { id }, signal) => manager.describe(id, signal) },
+  describe: { parse: parseSkillIdPayload, run: (manager, { id }, signal) => manager.describe(id, signal) },
+  install: { parse: parseInstall, run: (manager, request, signal) => manager.install(request, signal) },
+  managed: { parse: noPayload, run: manager => manager.managed() },
 }
 
 function isMethod(name: string): name is RpcMethod {
@@ -102,6 +120,9 @@ async function handle(manager: SkillManager, request: Request): Promise<Response
     if (request.signal.aborted) return failure(499, 'skill-manager/cancelled', 'request cancelled by the page')
     // skills.sh failures keep their typed kind, so the page can render each one.
     if (error instanceof SkillsShError) return failure(502, `skills-sh/${error.kind}`, error.message)
+    if (error instanceof InvalidSnapshotError) return failure(502, 'skill-manager/invalid-snapshot', error.message)
+    if (error instanceof SkillManagerError) return failure(error.code === 'reserved-folder' ? 409 : 500, `skill-manager/${error.code}`, error.message)
+    if (error instanceof ManifestError) return failure(500, 'skill-manager/manifest', error.message)
     return failure(500, 'skill-manager/internal', error instanceof Error ? error.message : String(error))
   }
 }

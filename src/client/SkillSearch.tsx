@@ -17,6 +17,8 @@ export interface SkillSearchProps {
   readonly api: SkillManagerApi
   /** Pause after the last keystroke before searching. */
   readonly debounceMs?: number
+  /** Per-row action area (the install control). */
+  readonly renderAction?: (result: SearchResult) => ReactNode
 }
 
 /** Descriptions loaded on their own per result list; other rows load on request (interim until #5 loads visible rows). */
@@ -145,8 +147,9 @@ function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[])
   return { descriptions, load }
 }
 
-function ResultRow({ t, result, description, load }: {
+function ResultRow({ t, result, description, load, action }: {
   readonly t: SkillSearchProps['t']
+  readonly action: ReactNode
   readonly result: SearchResult
   readonly description: DescriptionState | undefined
   readonly load: (id: string) => void
@@ -174,7 +177,7 @@ function ResultRow({ t, result, description, load }: {
     detail = <span>{description.value.description}</span>
   }
   return (
-    <li style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 0', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
+    <li aria-label={result.id} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 0', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         {/* Only Installable skills have a skills.sh page (ADR-0001). */}
         {result.installable
@@ -182,6 +185,7 @@ function ResultRow({ t, result, description, load }: {
           : <span style={{ fontWeight: 600 }}>{result.name}</span>}
         <span style={{ opacity: 0.7, fontSize: 12 }}>{result.source}</span>
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installs', { count: formatCount(installs) })}</span>
+        {action}
       </div>
       <div style={{ fontSize: 13 }}>{detail}</div>
     </li>
@@ -193,7 +197,7 @@ function ResultRow({ t, result, description, load }: {
  * @param props - translator, Host API and debounce.
  * @returns the search section.
  */
-export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): ReactNode {
+export function SkillSearch({ t, api, debounceMs = 250, renderAction }: SkillSearchProps): ReactNode {
   const [input, setInput] = useState('')
   const [attempt, setAttempt] = useState(0)
   // The outcome remembers which request (keyword and attempt) produced it; any other request shows as loading.
@@ -257,7 +261,7 @@ export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): Rea
       {state.status === 'ready' && state.response.results.length > 0 && (
         <ul aria-label={t('resultsLabel')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {state.response.results.map(result => (
-            <ResultRow key={result.id} t={t} result={result} description={descriptions.get(result.id)} load={load} />
+            <ResultRow key={result.id} t={t} result={result} description={descriptions.get(result.id)} load={load} action={renderAction?.(result)} />
           ))}
         </ul>
       )}
