@@ -9,6 +9,8 @@ The exam allows skills.sh as the only online data source. skills.sh serves a ski
 
 ## Consequences
 
+- Only GitHub-backed Sources (`owner/repo/slug`) are Installable. skills.sh also lists skills from other Sources (for example `mintlify.com/mintlify`, a few percent of results), but its download API and skill page return 404 for them (checked 2026-12-02). Those results are shown with installing disabled and a reason. A 404 for them is never reported as Source gone.
+
 - We cannot show a version string or changelog, only "update available".
 - Checking for updates downloads the full snapshot. That is acceptable because snapshots are small text files behind a CDN.
 - skills.sh omits binary files and executable bits, so installed skills never contain them.

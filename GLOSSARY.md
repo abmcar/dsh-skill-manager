@@ -9,12 +9,15 @@ A folder with a `SKILL.md` that DSH can load into an agent.
 _Avoid_: Plugin, extension
 
 **Skill ID**:
-The full identity of a skill on skills.sh, written `owner/repo/skill`.
-_Avoid_: Name, slug (the skill name alone is not unique)
+The full identity of a skill on skills.sh, written `<source>/<slug>`. For GitHub-backed skills that is `owner/repo/slug`. Other Sources (such as a domain like `mintlify.com`) also appear in search.
+_Avoid_: Name (the display name alone is not unique and can differ from the slug)
 
 **Source**:
-The `owner/repo` part of a Skill ID: the GitHub repository a skill was published from, as reported by skills.sh.
+The part of a Skill ID before the slug, as reported by skills.sh: usually a GitHub `owner/repo`, sometimes a domain.
 _Avoid_: Origin, repo
+
+**Installable**:
+A skill whose Snapshot skills.sh serves through its download API. Today that is only GitHub-backed Sources. Other search results are shown but cannot be installed.
 
 **DSH skill directory**:
 The `skills` directory under the resolved DSH home (`$DSH_HOME/skills`, default `~/.dsh/skills`) that DSH scans for user skills, and the only place the plugin writes.
@@ -25,7 +28,7 @@ A skill the plugin installed and records in its manifest. Skills placed in the D
 _Avoid_: Installed skill (ambiguous), local skill
 
 **Manifest**:
-The plugin's record of every managed skill: its Skill ID, the Snapshot hash it was installed from, the Local content hash, and install time.
+The plugin's record of every managed skill. It holds at least the Skill ID, Source, folder name, the Snapshot hash it was installed from, the Local content hash, and install and last-update times. Issue #1 owns the exact schema.
 _Avoid_: Lock file, registry
 
 **Snapshot**:
@@ -47,7 +50,7 @@ A managed skill whose files no longer match its Local content hash.
 A managed skill whose current Snapshot hash on skills.sh differs from the one in the manifest.
 
 **Source gone**:
-A Skill ID that skills.sh no longer serves. This can be found when installing, or later for a managed skill, whose local copy then stays until the user uninstalls it.
+An Installable Skill ID that skills.sh no longer serves. This can be found when installing, or later for a managed skill, whose local copy then stays until the user uninstalls it.
 _Avoid_: Deleted, broken
 
 **Conflict**:
