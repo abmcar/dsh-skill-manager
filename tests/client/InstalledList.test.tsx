@@ -197,19 +197,18 @@ describe('InstalledList updates', () => {
 
   it('checks for updates on request, showing progress, then each skill\'s state', async () => {
     let finish: (value: unknown) => void = () => {}
+    let listed = [row('a/b/pdf', 'unchanged'), row('a/b/docx', 'unchanged')]
     renderList({
-      list: () => ok({ skills: [row('a/b/pdf', 'unchanged'), row('a/b/docx', 'unchanged')] }),
+      list: () => ok({ skills: listed }),
       checkUpdates: () => new Promise(resolve => { finish = resolve }),
     })
     fireEvent.click(await screen.findByRole('button', { name: en.checkUpdates }))
     expect((screen.getByRole('button', { name: en.checking }) as HTMLButtonElement).disabled).toBe(true)
-    finish(ok({
-      checkedAt: '2026-12-02T13:00:00.000Z',
-      failed: [],
-      skills: [row('a/b/pdf', 'unchanged', checked('update-available')), row('a/b/docx', 'unchanged', checked('source-gone'))],
-    }))
-    const pdf = await screen.findByRole('listitem', { name: 'a/b/pdf' })
-    expect(pdf.textContent).toContain(en.remoteUpdateAvailable)
+    // The Host now serves the checked states with the list.
+    listed = [row('a/b/pdf', 'unchanged', checked('update-available')), row('a/b/docx', 'unchanged', checked('source-gone'))]
+    finish(ok({ checkedAt: '2026-12-02T13:00:00.000Z', failed: [], skills: listed }))
+    await screen.findByText(en.remoteUpdateAvailable)
+    const pdf = screen.getByRole('listitem', { name: 'a/b/pdf' })
     expect(within(pdf).getByRole('button', { name: en.update })).toBeTruthy()
     const docx = screen.getByRole('listitem', { name: 'a/b/docx' })
     expect(docx.textContent).toContain(en.remoteSourceGone)
@@ -234,7 +233,8 @@ describe('InstalledList updates', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: en.checkUpdates }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('a/b/pdf')
+    // Each failed skill is listed with the reason, so the user knows what to fix.
+    expect(alert.textContent).toContain('a/b/pdf: down')
     expect(screen.getByRole('listitem', { name: 'a/b/pdf' }).textContent).toContain(en.remoteUpdateAvailable)
     fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
     await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull())

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { readManifest, writeManifest } from './manifest.ts'
 import type { InstallConfirmation, InstallRequest, InstallResult, LocalState, ManagedList, ManagedSkill, ManagedSkillList, RemoteStatus, RpcErrorCode, SearchResponse, SkillDescription, SkillManagerInfo, UninstallRequest, UninstallResult, UpdateCheckFailure, UpdateCheckResult, UpdateRequest, UpdateResult } from './protocol.ts'
-import { parseSkillId } from './skill-id.ts'
+import { isInstallableSkillId, parseSkillId } from './skill-id.ts'
 import { InvalidSnapshotError, hashSkillFolder, parseSnapshot, writeSnapshot, type Snapshot } from './snapshot.ts'
 import { describeSkill, searchSkills } from './skills-sh/api.ts'
 import { SkillsShError, createSkillsShClient, type SkillsShClient } from './skills-sh/client.ts'
@@ -66,7 +66,15 @@ export class SkillManager {
   readonly #skillsSh: SkillsShClient
   readonly #now: () => Date
   /** Last update check per Skill ID: the Snapshot hash skills.sh served, or null for Source gone. */
-  readonly #remote = new Map<string, { readonly latestHash: string | null; readonly checkedAt: string }>()
+  readonly #remote = new Map<string, { readonly latestHash: string | null; readonly checkedAt: string; readonly ticket: number }>()
+  /** Orders Snapshot observations: a reply only counts if no later-started request has already reported. */
+  #tickets = 0
+
+  /** Record what a Snapshot request started with `ticket` saw, unless a newer request already did. */
+  #observe(id: string, ticket: number, latestHash: string | null, checkedAt: string): void {
+    const current = this.#remote.get(id)
+    if (current === undefined || current.ticket < ticket) this.#remote.set(id, { latestHash, checkedAt, ticket })
+  }
   /** Serializes every operation that writes, so two never interleave. */
   #queue: Promise<unknown> = Promise.resolve()
 
@@ -264,13 +272,12 @@ export class SkillManager {
    * Download and validate a Snapshot. A not-found answer marks the skill Source gone.
    * @throws {SkillsShError} or {InvalidSnapshotError}.
    */
-  async #download(id: string, signal: AbortSignal | undefined): Promise<Snapshot> {
+  async #download(id: string, signal: AbortSignal | undefined): Promise<{ readonly snapshot: Snapshot; readonly ticket: number }> {
+    const ticket = ++this.#tickets
     try {
-      return parseSnapshot(await this.#skillsSh.getJson(`/api/download/${id}`, signal))
+      return { snapshot: parseSnapshot(await this.#skillsSh.getJson(`/api/download/${id}`, signal)), ticket }
     } catch (error: unknown) {
-      if (error instanceof SkillsShError && error.kind === 'not-found') {
-        this.#remote.set(id, { latestHash: null, checkedAt: this.#now().toISOString() })
-      }
+      if (error instanceof SkillsShError && error.kind === 'not-found') this.#observe(id, ticket, null, this.#now().toISOString())
       throw error
     }
   }
@@ -297,13 +304,18 @@ export class SkillManager {
     const failed: UpdateCheckFailure[] = []
     for (const skill of skills) {
       signal?.throwIfAborted()
+      // A hand-edited record for another kind of Source is never sent to the download API (ADR-0001).
+      if (!isInstallableSkillId(skill.id)) {
+        failed.push({ id: skill.id, code: 'skill-manager/bad-request', message: 'not an Installable Skill ID' })
+        continue
+      }
       try {
-        const snapshot = parseSnapshot(await this.#skillsSh.getJson(`/api/download/${skill.id}`, signal))
-        this.#remote.set(skill.id, { latestHash: snapshot.hash, checkedAt })
+        const { snapshot, ticket } = await this.#download(skill.id, signal)
+        this.#observe(skill.id, ticket, snapshot.hash, checkedAt)
       } catch (error: unknown) {
         if (signal?.aborted) throw error
-        if (error instanceof SkillsShError && error.kind === 'not-found') this.#remote.set(skill.id, { latestHash: null, checkedAt })
-        else failed.push({ id: skill.id, ...describeFailure(error) })
+        // Not found was recorded as Source gone by #download.
+        if (!(error instanceof SkillsShError && error.kind === 'not-found')) failed.push({ id: skill.id, ...describeFailure(error) })
       }
     }
     return { checkedAt, failed, skills: (await this.list()).skills }
@@ -334,7 +346,10 @@ export class SkillManager {
     }
     const local = await this.#localState(skill)
     if (confirmed !== true || ((local === 'modified' || local === 'unreadable') && discardEdits !== true)) return { status: 'confirm', local }
-    const expected = local === 'unchanged' && discardEdits !== true ? skill.localHash : undefined
+    // Unless the user accepted losing edits, whatever folder is replaced must hold exactly the recorded files,
+    // even one that was missing when the update started and came back meanwhile.
+    const expected = discardEdits === true ? undefined : skill.localHash
+    await this.#refuseSharedFolder(skill, skills, join(this.#skillDir, skill.folder))
     const result = await this.#install({ id, overwrite: 'reinstall' }, signal, expected)
     if (result === 'edited') return { status: 'confirm', local: 'modified' }
     // The folder changed hands meanwhile; the search tab explains the Conflict.
@@ -381,7 +396,7 @@ export class SkillManager {
     const before = confirmationFor(request, folder, await this.#inspect(folder))
     if (before !== undefined) return before
 
-    const snapshot = await this.#download(id, signal)
+    const { snapshot, ticket } = await this.#download(id, signal)
     await mkdir(skillDir, { recursive: true })
     const staging = await mkdtemp(join(skillDir, STAGING_PREFIX))
     let keepStaging = false
@@ -409,18 +424,11 @@ export class SkillManager {
         installedAt: previous?.installedAt ?? time,
         updatedAt: time,
       }
+      // An edit saved since the user confirmed stops the update. The live folder is hashed in
+      // place, so it stays available to DSH while it is read; the swap below is two renames.
+      if (state.occupied && expectLocalHash !== undefined && !await folderMatches(target, expectLocalHash)) return 'edited'
       const backup = join(staging, 'previous')
       if (state.occupied) await rename(target, backup)
-      // An edit saved since the user confirmed is caught on the files actually moved aside.
-      if (state.occupied && expectLocalHash !== undefined && !await folderMatches(backup, expectLocalHash)) {
-        try {
-          await rename(backup, target)
-        } catch {
-          keepStaging = true
-          throw new SkillManagerError('rollback-failed', `update stopped and the previous folder could not be put back; it is kept at ${backup}`)
-        }
-        return 'edited'
-      }
       try {
         await rename(payload, target)
         try {
@@ -442,7 +450,7 @@ export class SkillManager {
         }
         throw error
       }
-      this.#remote.set(id, { latestHash: snapshot.hash, checkedAt: time })
+      this.#observe(id, ticket, snapshot.hash, time)
       return { status: 'installed', skill: record }
     } finally {
       // Cleanup trouble never turns a committed install (or an earlier failure) into a different outcome.

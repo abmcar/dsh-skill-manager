@@ -239,12 +239,13 @@ export function InstalledList({ t, api, onChanged }: InstalledListProps): ReactN
           setCheck({ status: 'failed', message: reply.error.message })
           return
         }
-        setLoad({ status: 'ready', skills: reply.value.skills })
         setCheck({ status: 'done', checkedAt: reply.value.checkedAt, failed: reply.value.failed })
+        // A fresh load, under the list's own ordering guard, so it never undoes a newer change.
+        reload()
       },
       (error: unknown) => setCheck({ status: 'failed', message: toError(error).message }),
     )
-  }, [api])
+  }, [api, reload])
 
   const changed = useCallback(() => {
     reload()
@@ -267,8 +268,11 @@ export function InstalledList({ t, api, onChanged }: InstalledListProps): ReactN
       )}
       {check.status === 'done' && check.failed.length > 0 && (
         <div role="alert" style={{ fontSize: 12 }}>
-          {t('checkPartlyFailed', { count: check.failed.length, ids: check.failed.map(entry => entry.id).join(', ') })}{' '}
+          {t('checkPartlyFailed', { count: check.failed.length })}{' '}
           <button type="button" style={ROW_BUTTON} onClick={checkUpdates}>{t('retry')}</button>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+            {check.failed.map(entry => <li key={entry.id}>{entry.id}: {entry.message}</li>)}
+          </ul>
         </div>
       )}
       {load.status === 'loading' && <p role="status" style={{ margin: 0 }}>{t('loading')}</p>}

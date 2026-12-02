@@ -1,9 +1,10 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MANIFEST_FILE } from '../src/manifest.ts'
 import { SkillManager } from '../src/skill-manager.ts'
-import { SKILL_MD, entries, fakeDownloads, now, pdf, readManifest, skillDir } from './support/skill-dir.ts'
+import { CASE_INSENSITIVE, SKILL_MD, entries, fakeDownloads, now, pdf, readManifest, skillDir } from './support/skill-dir.ts'
 
 const pdf2 = { files: [{ path: 'SKILL.md', contents: `${SKILL_MD}v2\n` }], hash: 'snap-2' }
 const docx = { files: [{ path: 'SKILL.md', contents: SKILL_MD.replace('pdf', 'docx') }], hash: 'snap-d' }
@@ -160,5 +161,70 @@ describe('update one skill', () => {
     await rm(join(skillDir, 'pdf'), { recursive: true })
     expect(await skills.update({ id: 'anthropics/skills/pdf', confirmed: true })).toMatchObject({ status: 'updated' })
     expect(await readFile(join(skillDir, 'pdf', 'SKILL.md'), 'utf8')).toBe(`${SKILL_MD}v2\n`)
+  })
+})
+
+describe('update races and tampering', () => {
+  it('does not overwrite an edited folder that came back during the download', async () => {
+    const { manager: skills, catalog } = await installed()
+    await rm(join(skillDir, 'pdf'), { recursive: true })
+    catalog['anthropics/skills/pdf'] = () => {
+      // The user restores an edited copy while the new Snapshot downloads.
+      mkdirSync(join(skillDir, 'pdf'))
+      writeFileSync(join(skillDir, 'pdf', 'SKILL.md'), 'restored with edits')
+      return Response.json(pdf2)
+    }
+    expect(await skills.update({ id: 'anthropics/skills/pdf', confirmed: true })).toEqual({ status: 'confirm', local: 'modified' })
+    expect(await readFile(join(skillDir, 'pdf', 'SKILL.md'), 'utf8')).toBe('restored with edits')
+  })
+
+  it('does not overwrite a folder edited after the confirmation', async () => {
+    const { manager: skills, catalog } = await installed()
+    catalog['anthropics/skills/pdf'] = () => {
+      writeFileSync(join(skillDir, 'pdf', 'SKILL.md'), 'edited meanwhile')
+      return Response.json(pdf2)
+    }
+    expect(await skills.update({ id: 'anthropics/skills/pdf', confirmed: true })).toEqual({ status: 'confirm', local: 'modified' })
+    expect(await readFile(join(skillDir, 'pdf', 'SKILL.md'), 'utf8')).toBe('edited meanwhile')
+    expect(await entries()).toEqual([MANIFEST_FILE, 'docx', 'pdf'])
+  })
+
+  it.runIf(CASE_INSENSITIVE)('refuses to update a folder another record also resolves to', async () => {
+    const { manager: skills, catalog } = await installed()
+    const manifest = await readManifest() as { skills: Array<Record<string, unknown>> }
+    manifest.skills.push({ ...manifest.skills[1], id: 'someone/else/PDF', folder: 'PDF' })
+    await writeFile(join(skillDir, MANIFEST_FILE), JSON.stringify(manifest))
+    catalog['anthropics/skills/pdf'] = pdf2
+    await expect(skills.update({ id: 'anthropics/skills/pdf', confirmed: true })).rejects.toMatchObject({ code: 'unsafe-folder' })
+    expect(await readFile(join(skillDir, 'pdf', 'SKILL.md'), 'utf8')).toBe(SKILL_MD)
+  })
+
+  it('lets a newer observation win over a slower, older check', async () => {
+    const { manager: skills, catalog } = await installed()
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let calls = 0
+    catalog['anthropics/skills/pdf'] = (() => {
+      calls++
+      // The check's request is slow and answers with the Snapshot it saw before skills.sh changed.
+      if (calls === 1) return gate.then(() => Response.json(pdf))
+      return Response.json(pdf2)
+    }) as never
+    const check = skills.checkUpdates()
+    await skills.update({ id: 'anthropics/skills/pdf', confirmed: true })
+    release()
+    await check
+    expect(await remoteOf(skills, 'anthropics/skills/pdf')).toMatchObject({ state: 'up-to-date' })
+  })
+
+  it('never sends a hand-edited non-Installable record to skills.sh', async () => {
+    const { manager: skills, urls } = await installed()
+    const manifest = await readManifest() as { skills: Array<Record<string, unknown>> }
+    manifest.skills.push({ ...manifest.skills[0], id: 'mintlify.com/mintlify', source: 'mintlify.com', folder: 'mintlify' })
+    await writeFile(join(skillDir, MANIFEST_FILE), JSON.stringify(manifest))
+    const before = urls.length
+    const result = await skills.checkUpdates()
+    expect(result.failed).toEqual([{ id: 'mintlify.com/mintlify', code: 'skill-manager/bad-request', message: expect.any(String) }])
+    expect(urls.slice(before).some(url => url.includes('mintlify'))).toBe(false)
   })
 })
