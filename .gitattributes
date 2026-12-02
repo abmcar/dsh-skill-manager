@@ -1,0 +1,3 @@
+# Pin LF everywhere: the committed lib/ (including the source map, which embeds
+# sources) must be byte-identical to a fresh build on every platform.
+* text=auto eol=lf

@@ -12,6 +12,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'tsdown'
+import { lfSources } from './scripts/lf-sources.ts'
 
 const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
   name: string
@@ -48,6 +49,7 @@ export default defineConfig([
     sourcemap: false,
     clean: false,
     deps: { neverBundle: isHostExternal, alwaysBundle: (id: string) => !isHostExternal(id) },
+    plugins: [lfSources()],
   },
   {
     name: `${manifest.name}/client`,
@@ -74,7 +76,7 @@ export default defineConfig([
       'import.meta.env.MODE': JSON.stringify(NODE_ENV),
       'import.meta.env': JSON.stringify({ MODE: NODE_ENV }),
     },
-    plugins: [{
+    plugins: [lfSources(), {
       // Mirror of DSH's bundle purity gate: a DSH value import outside the
       // module table would inline a second runtime instance.
       name: 'dsh-client-bundle-purity',
