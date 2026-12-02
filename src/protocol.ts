@@ -381,6 +381,8 @@ export type RpcErrorCode =
 export interface RpcError {
   readonly code: RpcErrorCode
   readonly message: string
+  /** For a `skills-sh/*` failure: how long skills.sh asked to wait (`Retry-After`), when it said. */
+  readonly retryAfterMs?: number
 }
 
 /** Response body of {@link ROUTE_PATH}. */

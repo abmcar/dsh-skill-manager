@@ -1,7 +1,7 @@
 /** The Skill Manager page inside the DSH Settings panel. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ManagedSkill, SearchResult, SkillManagerInfo } from '../protocol.ts'
-import { InstallAction } from './InstallAction.tsx'
+import { InstallAction, createInstallStore } from './InstallAction.tsx'
 import { InstalledList } from './InstalledList.tsx'
 import type { SkillManagerKey } from './locales.ts'
 import type { SkillManagerApi } from './api-client.ts'
@@ -83,9 +83,11 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
   }, [api, attempt])
 
   const managed = useManagedIds(api)
+  // Install controls keep their state here, so it survives their row scrolling out of the virtual list.
+  const [installs] = useState(createInstallStore)
   const renderAction = useCallback((row: SearchResult) => (
-    <InstallAction t={t} api={api} result={row} managed={managed.ids.has(row.id)} onInstalled={managed.installed} />
-  ), [t, api, managed])
+    <InstallAction t={t} api={api} result={row} managed={managed.ids.has(row.id)} onInstalled={managed.installed} store={installs} />
+  ), [t, api, managed, installs])
 
   const [tab, setTab] = useState<'search' | 'installed'>('search')
   const tabStyle = (active: boolean) => ({

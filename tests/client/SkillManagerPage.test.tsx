@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { en, type SkillManagerKey } from '../../src/client/locales.ts'
 import type { SkillManagerApi } from '../../src/client/api-client.ts'
 import { SkillManagerPage } from '../../src/client/SkillManagerPage.tsx'
+import { ROW_HEIGHT, useFakeLayout } from './layout.ts'
 
 afterEach(cleanup)
+useFakeLayout()
 
 function t(key: SkillManagerKey, params?: Record<string, string | number>): string {
   return en[key].replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ''))
@@ -83,6 +85,34 @@ describe('SkillManagerPage installed markers', () => {
     // The page reloads the Manifest after an install, so it stays in step with the Host.
     await vi.waitFor(() => expect(call.mock.calls.filter(([method]) => method === 'managed')).toHaveLength(2))
     expect(within(screen.getByRole('listitem', { name: 'other/repo/docx' })).getByText('Installed')).toBeTruthy()
+  })
+
+  it('keeps an install under way when its row scrolls out of view and back', async () => {
+    const results = Array.from({ length: 40 }, (_, index) => row(`o/r/s${index}`))
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'search': return { ok: true, value: { query: 'ss', results } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': return new Promise(() => {})
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
+    const first = await screen.findByRole('listitem', { name: 'o/r/s0' })
+    fireEvent.click(within(first).getByRole('button', { name: 'Install' }))
+    expect(within(first).getByRole('button', { name: en.installing })).toBeTruthy()
+    const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
+    viewport.scrollTop = 30 * ROW_HEIGHT
+    fireEvent.scroll(viewport)
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'o/r/s0' })).toBeNull())
+    viewport.scrollTop = 0
+    fireEvent.scroll(viewport)
+    const back = await screen.findByRole('listitem', { name: 'o/r/s0' })
+    expect(within(back).getByRole('button', { name: en.installing })).toBeTruthy()
+    expect(call.mock.calls.filter(([method]) => method === 'install')).toHaveLength(1)
   })
 
   it('drops the marker of a Managed skill displaced by a Conflict', async () => {

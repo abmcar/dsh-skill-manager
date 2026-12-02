@@ -25,7 +25,10 @@ export type SkillManagerKey =
   | 'descriptionLoading'
   | 'descriptionUnavailable'
   | 'descriptionFailed'
-  | 'loadDescription'
+  | 'descriptionMissing'
+  | 'descriptionRateLimited'
+  | 'descriptionNetwork'
+  | 'descriptionBadResponse'
   | 'notInstallable'
   | 'install'
   | 'installing'
@@ -97,8 +100,11 @@ export const en: Record<SkillManagerKey, string> = {
   installs: '{count} installs',
   descriptionLoading: 'Loading description…',
   descriptionUnavailable: 'No description available.',
-  descriptionFailed: 'Could not load the description.',
-  loadDescription: 'Show description',
+  descriptionFailed: 'Could not load the description: {message}',
+  descriptionMissing: 'skills.sh has no page for this skill.',
+  descriptionRateLimited: 'skills.sh is limiting requests. Retry in a moment.',
+  descriptionNetwork: 'Could not reach skills.sh for the description.',
+  descriptionBadResponse: 'skills.sh sent an unexpected page for this skill.',
   notInstallable: 'Not installable via skills.sh (not a GitHub source).',
   install: 'Install',
   installing: 'Installing…',
@@ -171,8 +177,11 @@ export const zh: Record<SkillManagerKey, string> = {
   installs: '{count} 次安装',
   descriptionLoading: '正在加载简介…',
   descriptionUnavailable: '暂无简介。',
-  descriptionFailed: '简介加载失败。',
-  loadDescription: '显示简介',
+  descriptionFailed: '简介加载失败：{message}',
+  descriptionMissing: 'skills.sh 上没有这个技能的页面。',
+  descriptionRateLimited: 'skills.sh 正在限流，请稍后重试。',
+  descriptionNetwork: '无法连接 skills.sh 加载简介。',
+  descriptionBadResponse: 'skills.sh 返回了无法识别的技能页面。',
   notInstallable: '无法通过 skills.sh 安装（不是 GitHub 来源）。',
   install: '安装',
   installing: '安装中…',

@@ -77,6 +77,23 @@ function* jsonLdBlocks(html: string): Generator<unknown> {
   }
 }
 
+/** Whether a page asks search engines not to index it. */
+function isNoindex(html: string): boolean {
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attribute = (name: string) => new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag)?.[1]
+    if (attribute('name')?.toLowerCase() === 'robots' && /\bnoindex\b/i.test(attribute('content') ?? '')) return true
+  }
+  return false
+}
+
+/**
+ * Whether a page is skills.sh's HTTP 200 placeholder for a skill it does not know: a noindex
+ * page whose heading block is a "404" line followed by "<slug> isn’t available in this
+ * repository". Any one sign alone (a noindex interstitial, a stray 404) is not enough.
+ */
+const isMissingSkillPlaceholder = (html: string): boolean =>
+  isNoindex(html) && /<p\b[^>]*>\s*404\s*<\/p>\s*<h1\b[^>]*>[^<]*(?:<!--[^>]*-->)?\s*isn(?:’|'|&#x27;|&#39;)t available in this repository/.test(html)
+
 function findApplication(html: string): Record<string, unknown> | undefined {
   for (const block of jsonLdBlocks(html)) {
     const candidates = Array.isArray(block) ? block : isObject(block) && Array.isArray(block['@graph']) ? block['@graph'] : [block]
@@ -93,6 +110,7 @@ function findApplication(html: string): Record<string, unknown> | undefined {
  * @param id - an Installable Skill ID; others have no page and are refused without a request.
  * @param signal - aborts the request.
  * @returns the details; fields the page lacks are null.
+ * @throws {SkillsShError} `not-found` when skills.sh has no such skill, even behind its HTTP 200 placeholder.
  */
 export async function describeSkill(client: SkillsShClient, id: string, signal?: AbortSignal): Promise<SkillDescription> {
   if (!isInstallableSkillId(id)) {
@@ -100,6 +118,8 @@ export async function describeSkill(client: SkillsShClient, id: string, signal?:
   }
   const html = await client.getHtml(`/${id}`, signal)
   const app = findApplication(html)
+  // skills.sh answers 200 for any owner/repo/slug: an unknown skill is a noindex page without the app data.
+  if (app === undefined && isMissingSkillPlaceholder(html)) throw new SkillsShError('not-found', 'skills.sh has no page for this skill')
   const description = app?.description
   const publisher = isObject(app?.publisher) ? app.publisher.name : undefined
   const counter = app?.interactionStatistic
