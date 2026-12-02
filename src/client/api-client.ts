@@ -1,5 +1,5 @@
 /** Browser caller for the plugin's Host route (ADR-0002). */
-import { ROUTE_PATH, type RpcMethod, type RpcMethods, type RpcRequest, type RpcResult } from '../protocol.ts'
+import { ROUTE_PATH, isJsonMediaType, isRpcResult, type RpcMethod, type RpcMethods, type RpcRequest, type RpcResult } from '../protocol.ts'
 
 /** Typed face of the Host route the Settings page talks to. */
 export interface SkillManagerApi {
@@ -32,11 +32,14 @@ export function createSkillManagerApi(send: typeof fetch = (input, init) => glob
         body: JSON.stringify(envelope),
         ...signal === undefined ? {} : { signal },
       })
-      const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
-      if (mediaType !== 'application/json') {
+      // A refusal by DSH (401/403), an unmatched route, or a proxy error is not a Skill Manager result.
+      const body: unknown = isJsonMediaType(response.headers.get('content-type'))
+        ? await response.json().catch(() => undefined)
+        : undefined
+      if (!isRpcResult(body)) {
         throw new Error(`Skill Manager request failed: HTTP ${response.status}`)
       }
-      return await response.json() as RpcResult<RpcMethods[typeof method]['response']>
+      return body as RpcResult<RpcMethods[typeof method]['response']>
     },
   }
 }

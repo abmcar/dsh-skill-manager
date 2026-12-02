@@ -25,6 +25,8 @@ export const name = 'dsh-skill-manager'
 export function apply(ctx: Context): void {
   const manager = new SkillManager({ skillDir: resolveSkillDir() })
   ctx.inject(['connection'], (scope) => {
-    registerSkillManagerRoute(scope.connection.fetch, manager)
+    // Own the route's lifetime explicitly: Connection's registry records the
+    // route against its own context, so unloading this plugin must remove it.
+    scope.effect(() => registerSkillManagerRoute(scope.connection.fetch, manager), 'skill-manager: /api route')
   })
 }

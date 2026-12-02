@@ -5,16 +5,14 @@
  * {@link SkillManager}. No business logic lives here.
  */
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
-import { ROUTE_PATH, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
+import { ROUTE_PATH, isJsonMediaType, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
 import type { SkillManager } from './skill-manager.ts'
-
-export { ROUTE_PATH } from './protocol.ts'
 
 /** A method's payload validator and its dispatch onto the Skill Manager. */
 interface MethodEntry<M extends RpcMethod> {
   /** @returns the payload, or an error message when the payload is invalid. */
   readonly parse: (payload: unknown) => { readonly ok: true; readonly value: RpcMethods[M]['request'] } | { readonly ok: false; readonly message: string }
-  readonly run: (manager: SkillManager, payload: RpcMethods[M]['request'], signal: AbortSignal) =>
+  readonly run: (manager: SkillManager, payload: RpcMethods[M]['request']) =>
     Promise<RpcMethods[M]['response']> | RpcMethods[M]['response']
 }
 
@@ -39,8 +37,7 @@ function failure(status: number, code: RpcErrorCode, message: string): Response 
 }
 
 async function handle(manager: SkillManager, request: Request): Promise<Response> {
-  const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
-  if (mediaType !== 'application/json') {
+  if (!isJsonMediaType(request.headers.get('content-type'))) {
     return failure(415, 'skill-manager/bad-request', 'content type must be application/json')
   }
   let body: unknown
@@ -65,7 +62,7 @@ async function handle(manager: SkillManager, request: Request): Promise<Response
     return failure(400, 'skill-manager/bad-request', `invalid payload for ${method}: ${parsed.message}`)
   }
   try {
-    return reply(200, { ok: true, value: await entry.run(manager, parsed.value, request.signal) })
+    return reply(200, { ok: true, value: await entry.run(manager, parsed.value) })
   } catch (error: unknown) {
     if (request.signal.aborted) throw error
     return failure(500, 'skill-manager/internal', error instanceof Error ? error.message : String(error))

@@ -30,6 +30,29 @@ export interface RpcRequest<M extends RpcMethod = RpcMethod> {
   readonly payload?: RpcMethods[M]['request']
 }
 
+/**
+ * Whether a `content-type` header names JSON.
+ * @param header - raw header value, or null when absent.
+ * @returns true for `application/json`, ignoring parameters and case.
+ */
+export function isJsonMediaType(header: string | null): boolean {
+  return header?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json'
+}
+
+/**
+ * Whether a parsed body has the shape of an {@link RpcResult}.
+ * @param body - parsed JSON.
+ * @returns true for `{ ok: true, value }` or `{ ok: false, error: { code, message } }`.
+ */
+export function isRpcResult(body: unknown): body is RpcResult<unknown> {
+  if (typeof body !== 'object' || body === null) return false
+  const { ok, error } = body as { ok?: unknown; error?: unknown }
+  if (ok === true) return 'value' in body
+  if (ok !== false || typeof error !== 'object' || error === null) return false
+  const { code, message } = error as { code?: unknown; message?: unknown }
+  return typeof code === 'string' && typeof message === 'string'
+}
+
 /** Error codes a failed result carries. */
 export type RpcErrorCode =
   | 'skill-manager/bad-request'

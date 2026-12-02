@@ -1,7 +1,7 @@
 /**
  * The Skill Manager module: owns the DSH skill directory. Later tickets grow
- * this interface (search, install, list, update, uninstall); the RPC handler
- * stays a thin dispatch onto it.
+ * this interface (search, install, list, update, uninstall); the Host route
+ * stays a thin dispatch onto it (ADR-0002).
  */
 import { join } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'

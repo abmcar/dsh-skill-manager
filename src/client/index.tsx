@@ -11,6 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { en, zh, type SkillManagerKey } from './locales.ts'
 import { createSkillManagerApi } from './api-client.ts'
+import { SkillManagerIcon } from './SkillManagerIcon.tsx'
 import { SkillManagerPage } from './SkillManagerPage.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -44,4 +45,9 @@ export function apply(ctx: Context): void {
     locale: NS,
     inject: () => ({ api }),
   }, SkillManagerPage))
+  // The icon entry's id must equal the section id.
+  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+    name: 'settings.section.icon',
+    id: SECTION_ID,
+  }, SkillManagerIcon))
 }

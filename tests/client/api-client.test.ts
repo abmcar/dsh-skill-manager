@@ -32,4 +32,8 @@ describe('Skill Manager API client', () => {
     const api = createSkillManagerApi(fakeFetch(new Response('forbidden', { status: 403 })))
     await expect(api.call('info', undefined)).rejects.toThrow('HTTP 403')
   })
+  it('throws on a JSON body that is not a Skill Manager result', async () => {
+    const api = createSkillManagerApi(fakeFetch(Response.json({ error: 'not_found' }, { status: 404 })))
+    await expect(api.call('info', undefined)).rejects.toThrow('HTTP 404')
+  })
 })

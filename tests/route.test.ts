@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
-import { ROUTE_PATH, createSkillManagerRoute, registerSkillManagerRoute } from '../src/route.ts'
+import { ROUTE_PATH } from '../src/protocol.ts'
+import { createSkillManagerRoute, registerSkillManagerRoute } from '../src/route.ts'
 import { SkillManager } from '../src/skill-manager.ts'
 
 const SKILL_DIR = '/tmp/dsh-home/skills'
