@@ -68,3 +68,30 @@ describe('updates over the route', () => {
     expect(await send({ method: 'checkUpdates', payload: { all: true } })).toMatchObject({ status: 400 })
   })
 })
+
+describe('update all and summary over the route', () => {
+  it('lists, runs and summarizes', async () => {
+    const { send, manager: skills } = routeOver()
+    await skills.install({ id: 'anthropics/skills/pdf' })
+    expect(await send({ method: 'summary' })).toMatchObject({ status: 200, body: { value: { updates: 0, checking: false } } })
+    expect(await send({ method: 'updateAll', payload: {} })).toMatchObject({ status: 200, body: { value: { status: 'confirm', skills: [] } } })
+    expect(await send({ method: 'updateAll', payload: { confirmed: true, ids: ['anthropics/skills/pdf'] } })).toMatchObject({
+      status: 200, body: { value: { status: 'done', results: [{ id: 'anthropics/skills/pdf', outcome: 'updated' }] } },
+    })
+  })
+
+  it.each([
+    ['a non-list of ids', { confirmed: true, ids: 'anthropics/skills/pdf' }],
+    ['an uninstallable id', { confirmed: true, ids: ['../../x'] }],
+    ['a non-boolean confirmation', { confirmed: 'yes' }],
+    ['no payload', undefined],
+  ])('rejects updateAll with %s', async (_, payload) => {
+    const { send } = routeOver()
+    expect(await send({ method: 'updateAll', payload })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'skill-manager/bad-request' } } })
+  })
+
+  it('rejects a non-boolean summary refresh', async () => {
+    const { send } = routeOver()
+    expect(await send({ method: 'summary', payload: { refresh: 'yes' } })).toMatchObject({ status: 400 })
+  })
+})

@@ -1,16 +1,19 @@
 /** The Skill Manager page inside the DSH Settings panel. */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { ManagedSkill, SearchResult, SkillManagerInfo } from '../protocol.ts'
 import { InstallAction, createInstallStore } from './InstallAction.tsx'
 import { InstalledList } from './InstalledList.tsx'
 import type { SkillManagerKey } from './locales.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { SkillSearch } from './SkillSearch.tsx'
+import type { UpdateBadge } from './update-badge.ts'
 
 /** Props the page needs; the Settings slot supplies `t`, the registration supplies `api`. */
 export interface SkillManagerPageProps {
   readonly t: (key: SkillManagerKey, params?: Record<string, string | number>) => string
   readonly api: SkillManagerApi
+  /** Shared update count (nav badge); optional so the page also works alone. */
+  readonly badge?: UpdateBadge
 }
 
 /**
@@ -62,7 +65,12 @@ type Outcome =
  * @param props - translator and Host API.
  * @returns the page content.
  */
-export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
+/** How often the page re-reads the Host while a background check it started is running. */
+export const CHECK_POLL_MS = 2000
+
+const NO_BADGE: UpdateBadge = { count: () => 0, subscribe: () => () => {}, set: () => {}, refresh: async () => undefined }
+
+export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageProps): ReactNode {
   const [attempt, setAttempt] = useState(0)
   // The outcome remembers which attempt produced it; a newer attempt shows as loading.
   const [result, setResult] = useState<{ readonly attempt: number; readonly outcome: Outcome }>()
@@ -83,6 +91,26 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
   }, [api, attempt])
 
   const managed = useManagedIds(api)
+  const updateCount = useSyncExternalStore(badge.subscribe, badge.count)
+  // Opening the page re-checks if the Host's last check is over an hour old. The check runs in the
+  // background; when it ends, the Installed list reloads to show its results. Nothing pops up.
+  const [checkGeneration, setCheckGeneration] = useState(0)
+  useEffect(() => {
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = (refresh: boolean): void => {
+      void badge.refresh(refresh).then((checking) => {
+        if (stopped) return
+        if (checking === true) timer = setTimeout(() => poll(false), CHECK_POLL_MS)
+        else if (!refresh) setCheckGeneration(value => value + 1)
+      })
+    }
+    poll(true)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [badge])
   // Install controls keep their state here, so it survives their row scrolling out of the virtual list.
   const [installs] = useState(createInstallStore)
   const renderAction = useCallback((row: SearchResult) => (
@@ -115,7 +143,7 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
       )}
       <div role="tablist" aria-label={t('title')} style={{ display: 'flex', gap: 4, borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
         <button type="button" role="tab" id="skill-manager-tab-search" aria-controls="skill-manager-panel-search" aria-selected={tab === 'search'} style={tabStyle(tab === 'search')} onClick={() => setTab('search')}>{t('tabSearch')}</button>
-        <button type="button" role="tab" id="skill-manager-tab-installed" aria-controls="skill-manager-panel-installed" aria-selected={tab === 'installed'} style={tabStyle(tab === 'installed')} onClick={() => setTab('installed')}>{t('tabInstalled')}</button>
+        <button type="button" role="tab" id="skill-manager-tab-installed" aria-controls="skill-manager-panel-installed" aria-selected={tab === 'installed'} style={tabStyle(tab === 'installed')} onClick={() => setTab('installed')}>{updateCount > 0 ? t('tabInstalledCount', { count: updateCount }) : t('tabInstalled')}</button>
       </div>
       {/* The search tab stays mounted, so its keyword and results survive a tab switch. */}
       <div role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" hidden={tab !== 'search'}>
@@ -124,7 +152,7 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
       {tab === 'installed' && (
         <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed">
           {/* Remounted after every install (from either tab), so it never shows a stale Manifest. */}
-          <InstalledList key={managed.version} t={t} api={api} onChanged={managed.reload} />
+          <InstalledList key={`${managed.version}:${checkGeneration}`} t={t} api={api} onChanged={managed.reload} onUpdateCount={badge.set} />
         </div>
       )}
     </section>

@@ -9,10 +9,11 @@ import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { readManifest, writeManifest } from './manifest.ts'
-import type { InstallConfirmation, InstallRequest, InstallResult, LocalState, ManagedList, ManagedSkill, ManagedSkillList, RemoteStatus, RpcErrorCode, SearchResponse, SkillDescription, SkillManagerInfo, UninstallRequest, UninstallResult, UpdateCheckFailure, UpdateCheckResult, UpdateRequest, UpdateResult } from './protocol.ts'
+import type { InstallConfirmation, InstallRequest, InstallResult, LocalState, ManagedList, ManagedSkill, ManagedSkillList, RemoteStatus, RpcErrorCode, SearchResponse, SkillDescription, SkillManagerInfo, UninstallRequest, UninstallResult, UpdateAllOutcome, UpdateAllRequest, UpdateAllResult, UpdateCheckFailure, UpdateCheckResult, UpdateRequest, UpdateResult, UpdateSummary } from './protocol.ts'
 import { isInstallableSkillId, parseSkillId } from './skill-id.ts'
 import { InvalidSnapshotError, hashSkillFolder, parseSnapshot, writeSnapshot, type Snapshot } from './snapshot.ts'
 import { describeSkill, searchSkills } from './skills-sh/api.ts'
+import { UpdateScheduler, type SchedulerClock } from './update-scheduler.ts'
 import { SkillsShError, createSkillsShClient, type SkillsShClient } from './skills-sh/client.ts'
 
 /** Construction options for {@link SkillManager}. */
@@ -23,6 +24,8 @@ export interface SkillManagerOptions {
   readonly skillsSh?: SkillsShClient
   /** Clock for Manifest timestamps. */
   readonly now?: () => Date
+  /** Timers for the background update checks. */
+  readonly clock?: SchedulerClock
 }
 
 /** Prefix of the plugin's staging folders inside the DSH skill directory. */
@@ -67,6 +70,9 @@ export class SkillManager {
   readonly #now: () => Date
   /** Last update check per Skill ID: the Snapshot hash skills.sh served, or null for Source gone. */
   readonly #remote = new Map<string, { readonly latestHash: string | null; readonly checkedAt: string; readonly ticket: number }>()
+  readonly #scheduler: UpdateScheduler
+  #checking: Promise<UpdateCheckResult> | undefined
+  #lastCheckedAt: string | null = null
   /** Orders Snapshot observations: a reply only counts if no later-started request has already reported. */
   #tickets = 0
 
@@ -82,6 +88,7 @@ export class SkillManager {
     this.#skillDir = options.skillDir
     this.#skillsSh = options.skillsSh ?? createSkillsShClient()
     this.#now = options.now ?? (() => new Date())
+    this.#scheduler = new UpdateScheduler(() => this.checkUpdates(), options.clock)
   }
 
   #exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -295,30 +302,82 @@ export class SkillManager {
    * compare the Snapshot hash. Not found marks it Source gone. Any other failure
    * is reported per skill and leaves its last known state unchanged. Nothing on
    * disk changes. Results stay in memory and are served by {@link list}.
-   * @param signal - aborts the remaining downloads.
+   * A check already running (from the page or the schedule) is joined.
    * @returns the check time, the per-skill failures and the refreshed list.
    */
-  async checkUpdates(signal?: AbortSignal): Promise<UpdateCheckResult> {
+  checkUpdates(): Promise<UpdateCheckResult> {
+    // One check at a time, whoever asks (the page, the schedule): later callers join it.
+    this.#checking ??= this.#runCheck().finally(() => { this.#checking = undefined })
+    return this.#checking
+  }
+
+  async #runCheck(): Promise<UpdateCheckResult> {
     const { skills } = await readManifest(this.#skillDir)
     const checkedAt = this.#now().toISOString()
     const failed: UpdateCheckFailure[] = []
     for (const skill of skills) {
-      signal?.throwIfAborted()
       // A hand-edited record for another kind of Source is never sent to the download API (ADR-0001).
       if (!isInstallableSkillId(skill.id)) {
         failed.push({ id: skill.id, code: 'skill-manager/bad-request', message: 'not an Installable Skill ID' })
         continue
       }
       try {
-        const { snapshot, ticket } = await this.#download(skill.id, signal)
+        const { snapshot, ticket } = await this.#download(skill.id, undefined)
         this.#observe(skill.id, ticket, snapshot.hash, checkedAt)
       } catch (error: unknown) {
-        if (signal?.aborted) throw error
         // Not found was recorded as Source gone by #download.
         if (!(error instanceof SkillsShError && error.kind === 'not-found')) failed.push({ id: skill.id, ...describeFailure(error) })
       }
     }
+    this.#lastCheckedAt = checkedAt
     return { checkedAt, failed, skills: (await this.list()).skills }
+  }
+
+  /**
+   * Cheap facts for the nav badge and the tab: no folder is hashed, nothing is downloaded.
+   * @param refresh - the Settings page opened: start a background check if the last one is
+   *   older than an hour (or there was none). The answer does not wait for it.
+   */
+  async summary(refresh = false): Promise<UpdateSummary> {
+    if (refresh) void this.#scheduler.refreshIfStale()
+    const { skills } = await readManifest(this.#skillDir)
+    const updates = skills.filter(skill => this.#remoteOf(skill)?.state === 'update-available').length
+    return { updates, lastCheckedAt: this.#lastCheckedAt, checking: this.#checking !== undefined }
+  }
+
+  /**
+   * Start the silent background checks (about 10 s after start, then every 6 h).
+   * @returns stops them.
+   */
+  startBackgroundChecks(): () => void {
+    this.#scheduler.start()
+    return () => { this.#scheduler.stop() }
+  }
+
+  /**
+   * Update all: without `confirmed`, list every skill with an update available
+   * (with its local state, so the one confirmation can flag local edits).
+   * With `confirmed`, update the listed `ids` one by one, each atomically,
+   * continuing past failures; a skill edited since the confirmation, and not in
+   * `discardEdits`, is skipped and reported as needing its own confirmation.
+   * @param request - what the user confirmed.
+   * @returns the confirmation list, or a per-skill summary.
+   */
+  async updateAll(request: UpdateAllRequest): Promise<UpdateAllResult> {
+    if (request.confirmed !== true) {
+      const { skills } = await this.list()
+      return { status: 'confirm', skills: skills.filter(entry => entry.remote?.state === 'update-available').map(entry => ({ id: entry.skill.id, local: entry.local })) }
+    }
+    const results: UpdateAllOutcome[] = []
+    for (const id of request.ids ?? []) {
+      try {
+        const result = await this.update({ id, confirmed: true, ...request.discardEdits?.includes(id) === true ? { discardEdits: true } : {} })
+        results.push(result.status === 'updated' ? { id, outcome: 'updated' } : { id, outcome: 'confirm', local: result.local })
+      } catch (error: unknown) {
+        results.push({ id, outcome: 'failed', ...describeFailure(error) })
+      }
+    }
+    return { status: 'done', results }
   }
 
   /**

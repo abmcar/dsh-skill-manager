@@ -315,6 +315,59 @@ export function isUninstallResult(value: unknown): value is UninstallResult {
   return isRecord(value) && (value.status === 'uninstalled' || (value.status === 'confirm' && LOCAL_STATES.includes(value.local)))
 }
 
+/** Cheap facts for the nav badge: no folder hashing, no download. */
+export interface UpdateSummary {
+  /** Managed skills whose last check found an update. */
+  readonly updates: number
+  readonly lastCheckedAt: string | null
+  /** Whether a check (manual or background) is running. */
+  readonly checking: boolean
+}
+
+/** Payload of an `updateAll` call. */
+export interface UpdateAllRequest {
+  /** Without it, the Host only lists what would be updated. */
+  readonly confirmed?: boolean
+  /** The Skill IDs the user saw in the confirmation. */
+  readonly ids?: readonly string[]
+  /** Of those, the Locally modified ones whose edits the user accepted losing. */
+  readonly discardEdits?: readonly string[]
+}
+
+/** One skill's outcome in Update all. */
+export type UpdateAllOutcome =
+  | { readonly id: string; readonly outcome: 'updated' }
+  /** Edited since the confirmation: not updated; needs its own confirmation. */
+  | { readonly id: string; readonly outcome: 'confirm'; readonly local: LocalState }
+  | { readonly id: string; readonly outcome: 'failed'; readonly code: RpcErrorCode; readonly message: string }
+
+/** Result of an `updateAll` call. */
+export type UpdateAllResult =
+  | { readonly status: 'confirm'; readonly skills: ReadonlyArray<{ readonly id: string; readonly local: LocalState }> }
+  | { readonly status: 'done'; readonly results: readonly UpdateAllOutcome[] }
+
+/**
+ * Whether a value has the shape of an {@link UpdateSummary}.
+ * @param value - an untrusted `summary` result value.
+ */
+export function isUpdateSummary(value: unknown): value is UpdateSummary {
+  return isRecord(value) && typeof value.updates === 'number' && (value.lastCheckedAt === null || isText(value.lastCheckedAt)) && typeof value.checking === 'boolean'
+}
+
+/**
+ * Whether a value has the shape of an {@link UpdateAllResult}.
+ * @param value - an untrusted `updateAll` result value.
+ */
+export function isUpdateAllResult(value: unknown): value is UpdateAllResult {
+  if (!isRecord(value)) return false
+  if (value.status === 'confirm') {
+    return Array.isArray(value.skills) && value.skills.every((entry: unknown) => isRecord(entry) && isText(entry.id) && LOCAL_STATES.includes(entry.local))
+  }
+  return value.status === 'done' && Array.isArray(value.results) && value.results.every((entry: unknown) => isRecord(entry) && isText(entry.id)
+    && (entry.outcome === 'updated' || (entry.outcome === 'confirm' && LOCAL_STATES.includes(entry.local))
+      || (entry.outcome === 'failed' && isText(entry.code) && typeof entry.message === 'string')))
+}
+
 /** Every method: its request payload and its success value. */
 export interface RpcMethods {
   info: { readonly request: undefined; readonly response: SkillManagerInfo }
@@ -326,6 +379,8 @@ export interface RpcMethods {
   uninstall: { readonly request: UninstallRequest; readonly response: UninstallResult }
   checkUpdates: { readonly request: undefined; readonly response: UpdateCheckResult }
   update: { readonly request: UpdateRequest; readonly response: UpdateResult }
+  updateAll: { readonly request: UpdateAllRequest; readonly response: UpdateAllResult }
+  summary: { readonly request: { readonly refresh?: boolean } | undefined; readonly response: UpdateSummary }
 }
 
 /** Name of one method. */
