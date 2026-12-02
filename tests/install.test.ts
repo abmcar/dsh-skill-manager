@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,6 +6,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MANIFEST_FILE } from '../src/manifest.ts'
 import { SkillManager, SkillManagerError } from '../src/skill-manager.ts'
 import { SkillsShError, createSkillsShClient } from '../src/skills-sh/client.ts'
+
+/** Whether the temp disk folds case (macOS, Windows), probed once. */
+const CASE_INSENSITIVE = (() => {
+  const probe = mkdtempSync(join(tmpdir(), 'skill-manager-case-'))
+  try {
+    mkdirSync(join(probe, 'A'))
+    return existsSync(join(probe, 'a'))
+  } finally {
+    rmSync(probe, { recursive: true, force: true })
+  }
+})()
 
 const SKILL_MD = '---\nname: pdf\ndescription: Work with PDFs\n---\n# PDF\n'
 
@@ -181,11 +192,24 @@ describe('Conflict', () => {
     expect(manifest.skills.map(skill => skill.id)).toEqual(['anthropics/skills/pdf'])
   })
 
-  it('treats a differently-cased folder as the same folder', async () => {
+  async function installUpperCasePdf(): Promise<void> {
     await mkdir(join(skillDir, 'PDF'))
     await manager({ 'someone/else/PDF': { files: [{ path: 'SKILL.md', contents: SKILL_MD }], hash: 'h' } }).manager.install({ id: 'someone/else/PDF', overwrite: 'conflict' })
+  }
+
+  it.runIf(CASE_INSENSITIVE)('treats a differently-cased folder as the same folder on a case-insensitive disk', async () => {
+    await installUpperCasePdf()
     const { manager: skills } = manager({ 'anthropics/skills/pdf': pdf })
     expect(await skills.install({ id: 'anthropics/skills/pdf' })).toMatchObject({ status: 'confirm', reason: 'conflict', owner: { kind: 'managed', id: 'someone/else/PDF' } })
+  })
+
+  it.skipIf(CASE_INSENSITIVE)('keeps a differently-cased Managed folder apart on a case-sensitive disk', async () => {
+    await installUpperCasePdf()
+    const { manager: skills } = manager({ 'anthropics/skills/pdf': pdf })
+    expect(await skills.install({ id: 'anthropics/skills/pdf' })).toMatchObject({ status: 'installed' })
+    const manifest = await readManifest() as { skills: Array<{ id: string }> }
+    expect(manifest.skills.map(skill => skill.id)).toEqual(['anthropics/skills/pdf', 'someone/else/PDF'])
+    expect(await entries()).toEqual([MANIFEST_FILE, 'PDF', 'pdf'])
   })
 
   it('replaces a symlinked folder without writing through it or deleting its target', async () => {
