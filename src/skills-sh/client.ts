@@ -10,8 +10,11 @@
  *   A caller abort is rethrown as is and never retried.
  */
 
-/** The official skills.sh hosts, in the order they are tried. */
-export const OFFICIAL_BASE_URLS: readonly string[] = ['https://skills.sh', 'https://www.skills.sh']
+/**
+ * The official skills.sh hosts, in the order they are tried. `www` comes first
+ * because skill pages on the bare host redirect there.
+ */
+export const OFFICIAL_BASE_URLS: readonly string[] = ['https://www.skills.sh', 'https://skills.sh']
 
 /** Redirect hops followed within the allowed hosts before giving up. */
 const MAX_REDIRECTS = 4
@@ -66,8 +69,8 @@ export interface SkillsShClientOptions {
 export interface SkillsShClient {
   /** @returns the parsed JSON body of a 2xx response. */
   getJson(path: string, signal?: AbortSignal): Promise<unknown>
-  /** @returns the text body of a 2xx response. */
-  getText(path: string, signal?: AbortSignal): Promise<string>
+  /** @returns the text body of a 2xx HTML page; a response declared as another media type is a bad response. */
+  getHtml(path: string, signal?: AbortSignal): Promise<string>
 }
 
 /**
@@ -87,10 +90,11 @@ export function normalizeMirrorUrl(raw: string | undefined): string | undefined 
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('skills.sh mirror URL must use http or https')
   }
-  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+  // `href` keeps an empty `?` or `#`, which `search` and `hash` hide.
+  if (url.username !== '' || url.password !== '' || /[?#]/.test(trimmed)) {
     throw new Error('skills.sh mirror URL must not carry credentials, a query or a fragment')
   }
-  return url.href.replace(/\/+$/, '')
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '')
 }
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -257,8 +261,13 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
   }
 
   return {
-    async getText(path, signal) {
-      return (await get(path, signal)).body
+    async getHtml(path, signal) {
+      const { body, contentType } = await get(path, signal)
+      const media = contentType?.split(';', 1)[0]?.trim().toLowerCase()
+      if (media !== undefined && media !== '' && media !== 'text/html') {
+        throw new SkillsShError('bad-response', `skills.sh answered a page request with ${media}`)
+      }
+      return body
     },
     async getJson(path, signal) {
       const { body } = await get(path, signal)

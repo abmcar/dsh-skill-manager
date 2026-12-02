@@ -7,7 +7,7 @@
  * virtualized list and visible-rows-only descriptions.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { MIN_QUERY_LENGTH, type RpcError, type SearchResponse, type SearchResult, type SkillDescription } from '../protocol.ts'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, type RpcError, type SearchResponse, type SearchResult, type SkillDescription } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import type { SkillManagerKey } from './locales.ts'
 
@@ -33,11 +33,12 @@ type Outcome =
 type SearchState =
   | { readonly status: 'idle' }
   | { readonly status: 'too-short' }
+  | { readonly status: 'too-long' }
   | { readonly status: 'loading' }
   | Outcome
 
 type DescriptionState =
-  | { readonly status: 'loading'; readonly token: symbol }
+  | { readonly status: 'loading'; readonly token: symbol; readonly signal: AbortSignal }
   | { readonly status: 'ready'; readonly value: SkillDescription }
   | { readonly status: 'failed' }
 
@@ -114,7 +115,7 @@ function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[])
 
   const fetchOne = useCallback((id: string, signal: AbortSignal): void => {
     const token = Symbol(id)
-    setDescriptions(previous => new Map(previous).set(id, { status: 'loading', token }))
+    setDescriptions(previous => new Map(previous).set(id, { status: 'loading', token, signal }))
     void limiter(() => signal.aborted ? Promise.resolve(undefined) : requestDescription(api, id, signal)).then((state) => {
       setDescriptions((previous) => {
         const current = previous.get(id)
@@ -131,8 +132,10 @@ function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[])
   useEffect(() => {
     const controller = new AbortController()
     for (const result of results.filter(entry => entry.installable).slice(0, DESCRIBE_LIMIT)) {
-      const status = known.current.get(result.id)?.status
-      if (status !== 'ready' && status !== 'loading') fetchOne(result.id, controller.signal)
+      const state = known.current.get(result.id)
+      // A pending request whose owner was cancelled will not finish; start a fresh one.
+      const pending = state?.status === 'loading' && !state.signal.aborted
+      if (state?.status !== 'ready' && !pending) fetchOne(result.id, controller.signal)
     }
     return () => { controller.abort() }
   }, [results, fetchOne])
@@ -199,7 +202,7 @@ export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): Rea
   // The outcome remembers which request (keyword and attempt) produced it; any other request shows as loading.
   const [settled, setSettled] = useState<{ readonly key: string; readonly outcome: Outcome }>()
   const keyword = input.trim()
-  const searchable = keyword.length >= MIN_QUERY_LENGTH
+  const searchable = keyword.length >= MIN_QUERY_LENGTH && keyword.length <= MAX_QUERY_LENGTH
   const key = `${attempt}\n${keyword}`
   const retry = useCallback(() => { setAttempt(value => value + 1) }, [])
 
@@ -223,7 +226,8 @@ export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): Rea
 
   let state: SearchState
   if (keyword === '') state = { status: 'idle' }
-  else if (!searchable) state = { status: 'too-short' }
+  else if (keyword.length < MIN_QUERY_LENGTH) state = { status: 'too-short' }
+  else if (!searchable) state = { status: 'too-long' }
   else state = settled?.key === key ? settled.outcome : { status: 'loading' }
 
   const results = state.status === 'ready' ? state.response.results : EMPTY
@@ -238,10 +242,12 @@ export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): Rea
         onChange={event => setInput(event.target.value)}
         placeholder={t('searchPlaceholder')}
         aria-label={t('searchLabel')}
+        maxLength={MAX_QUERY_LENGTH}
         style={{ padding: '6px 8px', font: 'inherit' }}
       />
       {state.status === 'idle' && <p style={{ margin: 0, opacity: 0.7 }}>{t('searchHint')}</p>}
       {state.status === 'too-short' && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooShort')}</p>}
+      {state.status === 'too-long' && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooLong', { max: MAX_QUERY_LENGTH })}</p>}
       {state.status === 'loading' && <p role="status" style={{ margin: 0 }}>{t('searching')}</p>}
       {state.status === 'failed' && (
         <div role="alert">

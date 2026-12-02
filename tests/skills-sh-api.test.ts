@@ -114,6 +114,11 @@ describe('searchSkills', () => {
     expect((await searchSkills(site.client, 'ss')).results).toHaveLength(100)
   })
 
+  it('reports bad-response when no entry of a non-empty list is readable', async () => {
+    const site = fakeSite({ '/api/search': () => Response.json({ skills: [{ name: 'x' }, { id: 1 }] }) })
+    await expect(searchSkills(site.client, 'ab')).rejects.toMatchObject({ kind: 'bad-response' })
+  })
+
   it('reports bad-response when the body has no skills list', async () => {
     const site = fakeSite({ '/api/search': () => Response.json({ error: 'nope' }) })
     await expect(searchSkills(site.client, 'ab')).rejects.toMatchObject({ kind: 'bad-response' })

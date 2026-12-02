@@ -68,6 +68,15 @@ describe('SkillSearch states', () => {
     expect(calls).toEqual([])
   })
 
+  it('refuses an over-long keyword without searching', async () => {
+    const { api, calls } = fakeApi({})
+    render(<SkillSearch t={t} api={api} debounceMs={0} />)
+    type('x'.repeat(201))
+    expect(screen.getByText(t('queryTooLong', { max: 200 }))).toBeTruthy()
+    await new Promise(resolve => setTimeout(resolve, 5))
+    expect(calls).toEqual([])
+  })
+
   it('shows a loading state while searching', async () => {
     const { api } = fakeApi({ search: () => new Promise(() => {}) })
     render(<SkillSearch t={t} api={api} debounceMs={0} />)
@@ -258,6 +267,24 @@ describe('SkillSearch results', () => {
     releaseFirst()
     await new Promise(resolve => setTimeout(resolve, 5))
     expect(screen.queryByRole('link', { name: 'old' })).toBeNull()
+  })
+
+  it('restarts descriptions whose search was replaced by one with the same rows', async () => {
+    const pending: Array<{ signal: AbortSignal; finish: () => void }> = []
+    const { api } = fakeApi({
+      search: ({ query }) => ok({ query, results: [result('a/b/c')] }),
+      describe: ({ id }, signal) => new Promise((resolve) => {
+        pending.push({ signal: signal!, finish: () => resolve({ ok: true, value: { id, description: `Does ${id}`, installs: null, publisher: null } }) })
+      }),
+    })
+    render(<SkillSearch t={t} api={api} debounceMs={0} />)
+    type('cc')
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    type('ccc')
+    await vi.waitFor(() => expect(pending).toHaveLength(2))
+    expect(pending[0]!.signal.aborted).toBe(true)
+    pending[1]!.finish()
+    expect(await screen.findByText('Does a/b/c')).toBeTruthy()
   })
 
   it('waits for typing to pause before searching', async () => {

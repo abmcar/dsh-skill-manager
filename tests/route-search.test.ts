@@ -43,7 +43,7 @@ describe('search over the route', () => {
         },
       },
     })
-    expect(urls).toEqual(['https://skills.sh/api/search?q=react&limit=100'])
+    expect(urls).toEqual(['https://www.skills.sh/api/search?q=react&limit=100'])
   })
 
   it.each([
@@ -87,7 +87,7 @@ describe('the describe method over the route', () => {
       status: 200,
       body: { ok: true, value: { id: 'a/b/c', description: 'Does C', installs: 9, publisher: 'a' } },
     })
-    expect(urls).toEqual(['https://skills.sh/a/b/c'])
+    expect(urls).toEqual(['https://www.skills.sh/a/b/c'])
   })
 
   it.each([

@@ -41,21 +41,21 @@ async function failure(promise: Promise<unknown>): Promise<SkillsShError> {
 }
 
 describe('skills.sh network client: success', () => {
-  it('fetches JSON from skills.sh first', async () => {
+  it('fetches JSON from www.skills.sh first', async () => {
     const fake = fakeSkillsSh(json({ hello: 'world' }))
     const client = createSkillsShClient(fake.options())
     expect(await client.getJson('/api/search?q=react')).toEqual({ hello: 'world' })
-    expect(fake.urls).toEqual(['https://skills.sh/api/search?q=react'])
+    expect(fake.urls).toEqual(['https://www.skills.sh/api/search?q=react'])
   })
 
   it('fetches text', async () => {
     const fake = fakeSkillsSh(text('<html></html>'))
     const client = createSkillsShClient(fake.options())
-    expect(await client.getText('/a/b/c')).toBe('<html></html>')
+    expect(await client.getHtml('/a/b/c')).toBe('<html></html>')
   })
 
   it('only ever talks to the two official hosts by default', () => {
-    expect(OFFICIAL_BASE_URLS).toEqual(['https://skills.sh', 'https://www.skills.sh'])
+    expect(OFFICIAL_BASE_URLS).toEqual(['https://www.skills.sh', 'https://skills.sh'])
   })
 })
 
@@ -63,23 +63,23 @@ describe('skills.sh network client: redirects', () => {
   const redirect = (location: string) => new Response(null, { status: 308, headers: { location } })
 
   it('follows a redirect between the official hosts', async () => {
-    const fake = fakeSkillsSh(redirect('https://www.skills.sh/a/b/c'), text('page'))
+    const fake = fakeSkillsSh(redirect('https://skills.sh/a/b/c'), text('page'))
     const client = createSkillsShClient(fake.options())
-    expect(await client.getText('/a/b/c')).toBe('page')
-    expect(fake.urls).toEqual(['https://skills.sh/a/b/c', 'https://www.skills.sh/a/b/c'])
+    expect(await client.getHtml('/a/b/c')).toBe('page')
+    expect(fake.urls).toEqual(['https://www.skills.sh/a/b/c', 'https://skills.sh/a/b/c'])
   })
 
   it('refuses a redirect to any other host', async () => {
     const fake = fakeSkillsSh(redirect('https://evil.example.com/a'))
     const client = createSkillsShClient(fake.options())
-    expect((await failure(client.getText('/a'))).kind).toBe('bad-response')
-    expect(fake.urls).toEqual(['https://skills.sh/a'])
+    expect((await failure(client.getHtml('/a'))).kind).toBe('bad-response')
+    expect(fake.urls).toEqual(['https://www.skills.sh/a'])
   })
 
   it('stops after too many redirects', async () => {
     const fake = fakeSkillsSh(...Array.from({ length: 6 }, () => redirect('https://skills.sh/a')))
     const client = createSkillsShClient(fake.options({ maxAttempts: 1 }))
-    expect((await failure(client.getText('/a'))).kind).toBe('bad-response')
+    expect((await failure(client.getHtml('/a'))).kind).toBe('bad-response')
   })
 })
 
@@ -88,7 +88,7 @@ describe('skills.sh network client: retries and host fallback', () => {
     const fake = fakeSkillsSh(new TypeError('fetch failed'), json({ ok: 1 }))
     const client = createSkillsShClient(fake.options())
     expect(await client.getJson('/api/x')).toEqual({ ok: 1 })
-    expect(fake.urls).toEqual(['https://skills.sh/api/x', 'https://www.skills.sh/api/x'])
+    expect(fake.urls).toEqual(['https://www.skills.sh/api/x', 'https://skills.sh/api/x'])
   })
 
   it('retries a 5xx with exponential backoff', async () => {
@@ -97,7 +97,7 @@ describe('skills.sh network client: retries and host fallback', () => {
     expect(await client.getJson('/api/x')).toEqual({ ok: 1 })
     // random() = 0.5 → jitter factor 1: 100, then 200.
     expect(fake.sleeps).toEqual([100, 200])
-    expect(fake.urls).toEqual(['https://skills.sh/api/x', 'https://www.skills.sh/api/x', 'https://skills.sh/api/x'])
+    expect(fake.urls).toEqual(['https://www.skills.sh/api/x', 'https://skills.sh/api/x', 'https://www.skills.sh/api/x'])
   })
 
   it('gives up with a network error after the last attempt', async () => {
@@ -150,6 +150,14 @@ describe('skills.sh network client: rate limiting', () => {
   })
 })
 
+describe('skills.sh network client: pages', () => {
+  it('refuses a page request answered with JSON', async () => {
+    const fake = fakeSkillsSh(json({ error: 'proxy says no' }))
+    const client = createSkillsShClient(fake.options())
+    expect((await failure(client.getHtml('/a/b/c'))).kind).toBe('bad-response')
+  })
+})
+
 describe('skills.sh network client: 503 and body size', () => {
   it('honours Retry-After on a 503', async () => {
     const fake = fakeSkillsSh(json({}, 503, { 'retry-after': '5' }), json({ ok: 1 }))
@@ -161,14 +169,14 @@ describe('skills.sh network client: 503 and body size', () => {
   it('maps a body larger than the limit to bad-response without retrying', async () => {
     const fake = fakeSkillsSh(text('x'.repeat(2048)))
     const client = createSkillsShClient(fake.options({ maxBodyBytes: 1024 }))
-    expect((await failure(client.getText('/a'))).kind).toBe('bad-response')
+    expect((await failure(client.getHtml('/a'))).kind).toBe('bad-response')
     expect(fake.urls).toHaveLength(1)
   })
 
   it('refuses a declared length over the limit before reading', async () => {
     const fake = fakeSkillsSh(text('small', 200, { 'content-length': '999999' }))
     const client = createSkillsShClient(fake.options({ maxBodyBytes: 1024 }))
-    expect((await failure(client.getText('/a'))).kind).toBe('bad-response')
+    expect((await failure(client.getHtml('/a'))).kind).toBe('bad-response')
   })
 
   it('decodes multi-byte text split across chunks', async () => {
@@ -181,7 +189,7 @@ describe('skills.sh network client: 503 and body size', () => {
       },
     })
     const fake = fakeSkillsSh(new Response(stream))
-    expect(await createSkillsShClient(fake.options()).getText('/a')).toBe('技能')
+    expect(await createSkillsShClient(fake.options()).getHtml('/a')).toBe('技能')
   })
 })
 
@@ -233,10 +241,10 @@ describe('skills.sh network client: mirror base URL', () => {
     const fake = fakeSkillsSh(json({ ok: 1 }))
     const client = createSkillsShClient(fake.options({ mirrorUrl: '   ' }))
     await client.getJson('/api/x')
-    expect(fake.urls).toEqual(['https://skills.sh/api/x'])
+    expect(fake.urls).toEqual(['https://www.skills.sh/api/x'])
   })
 
-  it.each(['ftp://mirror.example.com', 'not a url', 'https://user:pw@mirror.example.com', 'https://m.example.com/?q=1'])(
+  it.each(['https://m.example.com/?', 'https://m.example.com/x#', 'ftp://mirror.example.com', 'not a url', 'https://user:pw@mirror.example.com', 'https://m.example.com/?q=1'])(
     'rejects an unusable mirror %s', (mirrorUrl) => {
       const fake = fakeSkillsSh()
       expect(() => createSkillsShClient(fake.options({ mirrorUrl }))).toThrow(/mirror/)

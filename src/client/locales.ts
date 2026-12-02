@@ -13,6 +13,7 @@ export type SkillManagerKey =
   | 'searchPlaceholder'
   | 'searchHint'
   | 'queryTooShort'
+  | 'queryTooLong'
   | 'searching'
   | 'noResults'
   | 'resultsLabel'
@@ -39,6 +40,7 @@ export const en: Record<SkillManagerKey, string> = {
   searchPlaceholder: 'Search by keyword, e.g. react',
   searchHint: 'Type a keyword to search skills.sh.',
   queryTooShort: 'Type at least 2 characters to search.',
+  queryTooLong: 'Keywords can be at most {max} characters.',
   searching: 'Searching skills.sh…',
   noResults: 'No skills match "{query}". Try another keyword.',
   resultsLabel: 'Search results',
@@ -66,6 +68,7 @@ export const zh: Record<SkillManagerKey, string> = {
   searchPlaceholder: '输入关键词，例如 react',
   searchHint: '输入关键词搜索 skills.sh。',
   queryTooShort: '至少输入 2 个字符才能搜索。',
+  queryTooLong: '关键词最多 {max} 个字符。',
   searching: '正在搜索 skills.sh…',
   noResults: '没有与“{query}”匹配的技能，换个关键词试试。',
   resultsLabel: '搜索结果',

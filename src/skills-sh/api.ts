@@ -56,6 +56,10 @@ export async function searchSkills(client: SkillsShClient, query: string, signal
     seen.add(result.id)
     results.push(result)
   }
+  // Malformed rows are skipped, but a list with none readable is a format problem, not "no matches".
+  if (results.length === 0 && body.skills.length > 0) {
+    throw new SkillsShError('bad-response', 'skills.sh search answered with no readable results')
+  }
   return { query: keyword, results }
 }
 
@@ -92,7 +96,7 @@ export async function describeSkill(client: SkillsShClient, id: string, signal?:
   if (!isInstallableSkillId(id)) {
     throw new RangeError(`skill ${JSON.stringify(id)} is not installable via skills.sh, so it has no page to describe`)
   }
-  const html = await client.getText(`/${id}`, signal)
+  const html = await client.getHtml(`/${id}`, signal)
   const app = findApplication(html)
   const description = app?.description
   const publisher = isObject(app?.publisher) ? app.publisher.name : undefined
