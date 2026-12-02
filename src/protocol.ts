@@ -189,6 +189,59 @@ export function isManagedList(value: unknown): value is ManagedList {
   return isRecord(value) && Array.isArray(value.skills) && value.skills.every(isManagedSkill)
 }
 
+/**
+ * A Managed skill's files compared with the Manifest:
+ * - `unchanged`: they match the Local content hash.
+ * - `modified`: Locally modified (edited, added, removed or replaced entries).
+ * - `missing`: Missing locally (the folder is gone, or the record is unusable).
+ */
+export type LocalState = 'unchanged' | 'modified' | 'missing'
+
+/** One row of the Installed list. */
+export interface ManagedSkillStatus {
+  readonly skill: ManagedSkill
+  readonly local: LocalState
+}
+
+/** Result of a `list` call: every Managed skill with its state, by Skill ID. */
+export interface ManagedSkillList {
+  readonly skills: readonly ManagedSkillStatus[]
+}
+
+/** Payload of an `uninstall` call. Nothing is deleted without `confirmed`. */
+export interface UninstallRequest {
+  readonly id: string
+  /** The user confirmed the uninstall. */
+  readonly confirmed?: boolean
+  /** The user was warned the skill is Locally modified and accepted losing the edits. */
+  readonly discardEdits?: boolean
+}
+
+/** Result of an `uninstall` call. */
+export type UninstallResult =
+  | { readonly status: 'uninstalled' }
+  /** Ask the user first; `local` says what the confirmation must warn about. */
+  | { readonly status: 'confirm'; readonly local: LocalState }
+
+const LOCAL_STATES: readonly unknown[] = ['unchanged', 'modified', 'missing'] satisfies readonly LocalState[]
+
+/**
+ * Whether a value has the shape of a {@link ManagedSkillList}.
+ * @param value - an untrusted `list` result value.
+ */
+export function isManagedSkillList(value: unknown): value is ManagedSkillList {
+  return isRecord(value) && Array.isArray(value.skills)
+    && value.skills.every((entry: unknown) => isRecord(entry) && isManagedSkill(entry.skill) && LOCAL_STATES.includes(entry.local))
+}
+
+/**
+ * Whether a value has the shape of an {@link UninstallResult}.
+ * @param value - an untrusted `uninstall` result value.
+ */
+export function isUninstallResult(value: unknown): value is UninstallResult {
+  return isRecord(value) && (value.status === 'uninstalled' || (value.status === 'confirm' && LOCAL_STATES.includes(value.local)))
+}
+
 /** Every method: its request payload and its success value. */
 export interface RpcMethods {
   info: { readonly request: undefined; readonly response: SkillManagerInfo }
@@ -196,6 +249,8 @@ export interface RpcMethods {
   describe: { readonly request: { readonly id: string }; readonly response: SkillDescription }
   install: { readonly request: InstallRequest; readonly response: InstallResult }
   managed: { readonly request: undefined; readonly response: ManagedList }
+  list: { readonly request: undefined; readonly response: ManagedSkillList }
+  uninstall: { readonly request: UninstallRequest; readonly response: UninstallResult }
 }
 
 /** Name of one method. */
@@ -238,6 +293,8 @@ export type RpcErrorCode =
   | 'skill-manager/cancelled'
   | 'skill-manager/reserved-folder'
   | 'skill-manager/rollback-failed'
+  | 'skill-manager/not-managed'
+  | 'skill-manager/unsafe-folder'
   | 'skill-manager/invalid-snapshot'
   | 'skill-manager/manifest'
   | 'skills-sh/network'

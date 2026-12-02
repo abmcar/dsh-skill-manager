@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ManagedSkill, SearchResult, SkillManagerInfo } from '../protocol.ts'
 import { InstallAction } from './InstallAction.tsx'
+import { InstalledList } from './InstalledList.tsx'
 import type { SkillManagerKey } from './locales.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { SkillSearch } from './SkillSearch.tsx'
@@ -18,7 +19,11 @@ export interface SkillManagerPageProps {
  * another Managed skill. A failed load keeps the last known set: markers are a
  * convenience, and the Host still asks before any overwrite.
  */
-function useManagedIds(api: SkillManagerApi): { readonly ids: ReadonlySet<string>; readonly installed: (skill: ManagedSkill) => void } {
+function useManagedIds(api: SkillManagerApi): {
+  readonly ids: ReadonlySet<string>
+  readonly installed: (skill: ManagedSkill) => void
+  readonly reload: () => void
+} {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
   // The latest load owns the set; starting another, or unmounting, aborts it.
   const loading = useRef<AbortController>(undefined)
@@ -41,7 +46,7 @@ function useManagedIds(api: SkillManagerApi): { readonly ids: ReadonlySet<string
     setIds(previous => new Set(previous).add(skill.id))
     load()
   }, [load])
-  return { ids, installed }
+  return { ids, installed, reload: load }
 }
 
 type Outcome =
@@ -78,6 +83,12 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
     <InstallAction t={t} api={api} result={row} managed={managed.ids.has(row.id)} onInstalled={managed.installed} />
   ), [t, api, managed])
 
+  const [tab, setTab] = useState<'search' | 'installed'>('search')
+  const tabStyle = (active: boolean) => ({
+    padding: '4px 12px', font: 'inherit', fontSize: 13, background: 'none', border: 'none', cursor: 'pointer', color: 'inherit',
+    borderBottom: active ? '2px solid currentColor' : '2px solid transparent', opacity: active ? 1 : 0.7,
+  })
+
   const state = result?.attempt === attempt ? result.outcome : { status: 'loading' as const }
 
   return (
@@ -96,7 +107,19 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
           <button type="button" onClick={retry}>{t('retry')}</button>
         </div>
       )}
-      <SkillSearch t={t} api={api} renderAction={renderAction} />
+      <div role="tablist" aria-label={t('title')} style={{ display: 'flex', gap: 4, borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
+        <button type="button" role="tab" id="skill-manager-tab-search" aria-controls="skill-manager-panel-search" aria-selected={tab === 'search'} style={tabStyle(tab === 'search')} onClick={() => setTab('search')}>{t('tabSearch')}</button>
+        <button type="button" role="tab" id="skill-manager-tab-installed" aria-controls="skill-manager-panel-installed" aria-selected={tab === 'installed'} style={tabStyle(tab === 'installed')} onClick={() => setTab('installed')}>{t('tabInstalled')}</button>
+      </div>
+      {/* The search tab stays mounted, so its keyword and results survive a tab switch. */}
+      <div role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" hidden={tab !== 'search'}>
+        <SkillSearch t={t} api={api} renderAction={renderAction} />
+      </div>
+      {tab === 'installed' && (
+        <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed">
+          <InstalledList t={t} api={api} onChanged={managed.reload} />
+        </div>
+      )}
     </section>
   )
 }

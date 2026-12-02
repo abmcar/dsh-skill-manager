@@ -1,0 +1,42 @@
+/**
+ * Inline confirmation shown in place of a row's action: the message, a
+ * confirm button and Cancel. Focus starts on Cancel, and Escape cancels.
+ */
+import type { ReactNode } from 'react'
+
+/** Shared look of the small row buttons. */
+export const ROW_BUTTON = { padding: '2px 10px', font: 'inherit', fontSize: 12 } as const
+
+/** Props of {@link ConfirmPanel}. */
+export interface ConfirmPanelProps {
+  /** Accessible name of the dialog. */
+  readonly title: string
+  readonly message: string
+  readonly confirmLabel: string
+  readonly cancelLabel: string
+  readonly onConfirm: () => void
+  readonly onCancel: () => void
+}
+
+/**
+ * Render the confirmation.
+ * @param props - copy and the two outcomes.
+ * @returns an inline `alertdialog`.
+ */
+export function ConfirmPanel({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel }: ConfirmPanelProps): ReactNode {
+  return (
+    <div
+      role="alertdialog"
+      aria-label={title}
+      onKeyDown={(event) => { if (event.key === 'Escape') onCancel() }}
+      style={{ maxWidth: 360, padding: 8, fontSize: 12, border: '1px solid color-mix(in srgb, currentColor 25%, transparent)', borderRadius: 6 }}
+    >
+      <p style={{ margin: '0 0 6px' }}>{message}</p>
+      <span style={{ display: 'inline-flex', gap: 6 }}>
+        <button type="button" style={ROW_BUTTON} onClick={onConfirm}>{confirmLabel}</button>
+        {/* Focus starts on the safe choice. */}
+        <button type="button" style={ROW_BUTTON} autoFocus onClick={onCancel}>{cancelLabel}</button>
+      </span>
+    </div>
+  )
+}
