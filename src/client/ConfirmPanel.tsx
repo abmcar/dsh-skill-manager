@@ -2,7 +2,7 @@
  * Inline confirmation shown in place of a row's action: the message, a
  * confirm button and Cancel. Focus starts on Cancel, and Escape cancels.
  */
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 
 /** Shared look of the small row buttons. */
 export const ROW_BUTTON = { padding: '2px 10px', font: 'inherit', fontSize: 12 } as const
@@ -24,14 +24,16 @@ export interface ConfirmPanelProps {
  * @returns an inline `alertdialog`.
  */
 export function ConfirmPanel({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel }: ConfirmPanelProps): ReactNode {
+  const messageId = useId()
   return (
     <div
       role="alertdialog"
       aria-label={title}
+      aria-describedby={messageId}
       onKeyDown={(event) => { if (event.key === 'Escape') onCancel() }}
       style={{ maxWidth: 360, padding: 8, fontSize: 12, border: '1px solid color-mix(in srgb, currentColor 25%, transparent)', borderRadius: 6 }}
     >
-      <p style={{ margin: '0 0 6px' }}>{message}</p>
+      <p id={messageId} style={{ margin: '0 0 6px' }}>{message}</p>
       <span style={{ display: 'inline-flex', gap: 6 }}>
         <button type="button" style={ROW_BUTTON} onClick={onConfirm}>{confirmLabel}</button>
         {/* Focus starts on the safe choice. */}

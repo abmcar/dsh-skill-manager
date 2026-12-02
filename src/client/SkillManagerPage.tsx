@@ -23,6 +23,8 @@ function useManagedIds(api: SkillManagerApi): {
   readonly ids: ReadonlySet<string>
   readonly installed: (skill: ManagedSkill) => void
   readonly reload: () => void
+  /** Bumped on every committed install, so other views can refresh. */
+  readonly version: number
 } {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
   // The latest load owns the set; starting another, or unmounting, aborts it.
@@ -42,11 +44,13 @@ function useManagedIds(api: SkillManagerApi): {
     load()
     return () => { loading.current?.abort() }
   }, [load])
+  const [version, setVersion] = useState(0)
   const installed = useCallback((skill: ManagedSkill) => {
     setIds(previous => new Set(previous).add(skill.id))
+    setVersion(value => value + 1)
     load()
   }, [load])
-  return { ids, installed, reload: load }
+  return { ids, installed, reload: load, version }
 }
 
 type Outcome =
@@ -117,7 +121,8 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
       </div>
       {tab === 'installed' && (
         <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed">
-          <InstalledList t={t} api={api} onChanged={managed.reload} />
+          {/* Remounted after every install (from either tab), so it never shows a stale Manifest. */}
+          <InstalledList key={managed.version} t={t} api={api} onChanged={managed.reload} />
         </div>
       )}
     </section>

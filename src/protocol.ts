@@ -194,8 +194,9 @@ export function isManagedList(value: unknown): value is ManagedList {
  * - `unchanged`: they match the Local content hash.
  * - `modified`: Locally modified (edited, added, removed or replaced entries).
  * - `missing`: Missing locally (the folder is gone, or the record is unusable).
+ * - `unreadable`: the folder exists but could not be read (permissions, I/O).
  */
-export type LocalState = 'unchanged' | 'modified' | 'missing'
+export type LocalState = 'unchanged' | 'modified' | 'missing' | 'unreadable'
 
 /** One row of the Installed list. */
 export interface ManagedSkillStatus {
@@ -213,8 +214,10 @@ export interface UninstallRequest {
   readonly id: string
   /** The user confirmed the uninstall. */
   readonly confirmed?: boolean
-  /** The user was warned the skill is Locally modified and accepted losing the edits. */
+  /** The user was warned the skill is Locally modified (or unreadable) and accepted losing the files. */
   readonly discardEdits?: boolean
+  /** Remove only the Manifest entry of a skill missing locally; never deletes files. */
+  readonly recordOnly?: boolean
 }
 
 /** Result of an `uninstall` call. */
@@ -223,7 +226,7 @@ export type UninstallResult =
   /** Ask the user first; `local` says what the confirmation must warn about. */
   | { readonly status: 'confirm'; readonly local: LocalState }
 
-const LOCAL_STATES: readonly unknown[] = ['unchanged', 'modified', 'missing'] satisfies readonly LocalState[]
+const LOCAL_STATES: readonly unknown[] = ['unchanged', 'modified', 'missing', 'unreadable'] satisfies readonly LocalState[]
 
 /**
  * Whether a value has the shape of a {@link ManagedSkillList}.

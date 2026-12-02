@@ -32,11 +32,15 @@ const STATE_KEY: { readonly [S in LocalState]: SkillManagerKey } = {
   unchanged: 'stateUnchanged',
   modified: 'stateModified',
   missing: 'stateMissing',
+  unreadable: 'stateUnreadable',
 }
 
 /** Format an ISO time in the viewer's locale. */
-export const formatTime = (iso: string): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
+export function formatTime(iso: string): string {
+  const date = new Date(iso)
+  // A hand-edited Manifest may hold anything; show it as written rather than fail the list.
+  return Number.isNaN(date.getTime()) ? iso : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
 
 type RowState =
   | { readonly status: 'idle' }
@@ -53,7 +57,11 @@ function InstalledRow({ t, api, entry, onChanged }: {
   const { skill, local } = entry
   const [state, setState] = useState<RowState>({ status: 'idle' })
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => {
+    // Set in setup too: Strict Mode runs setup, cleanup, setup on the same ref.
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const settle = (next: RowState): void => {
     if (mounted.current) setState(next)
   }
@@ -64,7 +72,11 @@ function InstalledRow({ t, api, entry, onChanged }: {
     api.call('uninstall', request).then(
       (reply) => {
         if (!reply.ok) settle({ status: 'failed', error: reply.error, retry })
-        else if (reply.value.status === 'confirm') settle({ status: 'confirm', local: reply.value.local })
+        // A folder that came back is not removed by Remove record: refresh the row instead.
+        else if (reply.value.status === 'confirm' && request.recordOnly === true) {
+          settle({ status: 'idle' })
+          onChanged()
+        } else if (reply.value.status === 'confirm') settle({ status: 'confirm', local: reply.value.local })
         else {
           settle({ status: 'idle' })
           onChanged()
@@ -79,9 +91,11 @@ function InstalledRow({ t, api, entry, onChanged }: {
     api.call('install', { id: skill.id }).then(
       (reply) => {
         if (!reply.ok) settle({ status: 'failed', error: reply.error, retry: reinstall })
-        // The folder was taken meanwhile; the search tab explains and confirms Conflicts.
-        else if (reply.value.status === 'confirm') settle({ status: 'failed', error: { code: 'skill-manager/internal', message: t('reinstallBlocked') }, retry: reinstall })
-        else {
+        // Another skill took the folder meanwhile; the search tab explains and confirms Conflicts.
+        else if (reply.value.status === 'confirm' && reply.value.reason === 'conflict') {
+          settle({ status: 'failed', error: { code: 'skill-manager/internal', message: t('reinstallBlocked') }, retry: reinstall })
+        } else {
+          // Installed, or this skill's own folder came back (a reinstall would need confirming): refresh the row.
           settle({ status: 'idle' })
           onChanged()
         }
@@ -98,7 +112,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
     actions = (
       <>
         <button type="button" style={ROW_BUTTON} onClick={reinstall}>{t('reinstall')}</button>
-        <button type="button" style={ROW_BUTTON} onClick={() => uninstall({ id: skill.id, confirmed: true })}>{t('removeRecord')}</button>
+        <button type="button" style={ROW_BUTTON} onClick={() => uninstall({ id: skill.id, confirmed: true, recordOnly: true })}>{t('removeRecord')}</button>
       </>
     )
   } else {
@@ -110,17 +124,17 @@ function InstalledRow({ t, api, entry, onChanged }: {
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <a href={skillPageUrl(skill.id)} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{skill.folder}</a>
         <span style={{ opacity: 0.7, fontSize: 12 }}>{skill.source}</span>
-        <span style={{ fontSize: 12, opacity: local === 'unchanged' ? 0.7 : 1 }}>{t(STATE_KEY[local])}</span>
+        <span style={{ fontSize: 12, opacity: local === 'unchanged' ? 0.7 : 1, color: local === 'unchanged' ? 'inherit' : 'var(--color-warning, inherit)' }}>{t(STATE_KEY[local])}</span>
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installedAt', { time: formatTime(skill.installedAt) })}</span>
         <span style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
       </div>
       {state.status === 'confirm' && (
         <ConfirmPanel
-          title={t('confirmTitle')}
-          message={`${t('confirmUninstallMessage', { name: skill.folder })}${state.local === 'modified' ? ` ${t('modifiedWarning')}` : ''}`}
+          title={t('uninstallTitle')}
+          message={`${t('confirmUninstallMessage', { name: skill.folder })}${state.local === 'unchanged' ? '' : ` ${t(state.local === 'unreadable' ? 'unreadableWarning' : 'modifiedWarning')}`}`}
           confirmLabel={t('confirmUninstall')}
           cancelLabel={t('cancel')}
-          onConfirm={() => uninstall({ id: skill.id, confirmed: true, ...state.local === 'modified' ? { discardEdits: true } : {} })}
+          onConfirm={() => uninstall({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
       )}

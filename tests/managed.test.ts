@@ -1,9 +1,9 @@
-import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MANIFEST_FILE } from '../src/manifest.ts'
 import { SkillManagerError } from '../src/skill-manager.ts'
-import { SKILL_MD, entries, manager, outside, pdf, readManifest, skillDir } from './support/skill-dir.ts'
+import { CASE_INSENSITIVE, SKILL_MD, entries, manager, outside, pdf, readManifest, skillDir } from './support/skill-dir.ts'
 
 const docx = { files: [{ path: 'SKILL.md', contents: SKILL_MD.replace('pdf', 'docx') }], hash: 'snap-d' }
 
@@ -155,5 +155,41 @@ describe('uninstall', () => {
     expect(error).toMatchObject({ code: 'unsafe-folder' })
     expect(await entries()).toEqual([MANIFEST_FILE, '.system', 'docx', 'pdf'])
     expect(await readdir(outside)).toEqual(['SKILL.md'])
+  })
+})
+
+describe('uninstall edge cases', () => {
+  it('never deletes a folder that came back when only the record was to be removed', async () => {
+    const { manager: skills } = await installBoth()
+    expect(await skills.uninstall({ id: 'anthropics/skills/pdf', confirmed: true, recordOnly: true })).toEqual({ status: 'confirm', local: 'unchanged' })
+    expect(await entries()).toEqual([MANIFEST_FILE, 'docx', 'pdf'])
+    expect((await skills.list()).skills).toHaveLength(2)
+  })
+
+  it.skipIf(process.getuid?.() === 0)('lists an unreadable folder as unreadable without hiding the others, and needs edits acknowledged', async () => {
+    const { manager: skills } = await installBoth()
+    await chmod(join(skillDir, 'pdf', 'scripts'), 0o000)
+    try {
+      const { skills: listed } = await skills.list()
+      expect(listed.map(entry => entry.local)).toEqual(['unchanged', 'unreadable'])
+      expect(await skills.uninstall({ id: 'anthropics/skills/pdf', confirmed: true })).toEqual({ status: 'confirm', local: 'unreadable' })
+    } finally {
+      await chmod(join(skillDir, 'pdf', 'scripts'), 0o755)
+    }
+  })
+
+  it.runIf(CASE_INSENSITIVE)('refuses to delete a folder two records resolve to', async () => {
+    const { manager: skills } = await installBoth()
+    await tamper((list) => { list.push({ ...list[1], id: 'someone/else/PDF', folder: 'PDF' }) })
+    expect(await failure(skills.uninstall({ id: 'anthropics/skills/pdf', confirmed: true }))).toMatchObject({ code: 'unsafe-folder' })
+    expect(await entries()).toEqual([MANIFEST_FILE, 'docx', 'pdf'])
+  })
+
+  it('asks before taking over a case alias whose folder was deleted by hand', async () => {
+    const { manager: skills } = await installBoth()
+    await rm(join(skillDir, 'pdf'), { recursive: true })
+    const { manager: other } = manager({ 'someone/else/PDF': pdf })
+    expect(await other.install({ id: 'someone/else/PDF' })).toMatchObject({ status: 'confirm', reason: 'conflict', owner: { kind: 'managed', id: 'anthropics/skills/pdf' } })
+    expect((await skills.list()).skills.map(entry => entry.skill.id)).toEqual(['anthropics/skills/docx', 'anthropics/skills/pdf'])
   })
 })

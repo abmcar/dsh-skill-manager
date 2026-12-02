@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InstalledList } from '../../src/client/InstalledList.tsx'
 import { en, type SkillManagerKey } from '../../src/client/locales.ts'
@@ -134,7 +135,7 @@ describe('InstalledList', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: en.removeRecord }))
     expect(await screen.findByText(en.installedEmpty)).toBeTruthy()
-    expect(calls.filter(entry => entry.method === 'uninstall').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf', confirmed: true }])
+    expect(calls.filter(entry => entry.method === 'uninstall').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf', confirmed: true, recordOnly: true }])
   })
 
   it('reinstalls a skill missing locally', async () => {
@@ -147,5 +148,44 @@ describe('InstalledList', () => {
     expect(await screen.findByText(en.stateUnchanged)).toBeTruthy()
     expect(calls.filter(entry => entry.method === 'install').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf' }])
     expect(onChanged).toHaveBeenCalled()
+  })
+  it('refreshes instead of deleting when Remove record finds the folder back', async () => {
+    let listed = [row('a/b/pdf', 'missing')]
+    const { calls } = renderList({
+      list: () => ok({ skills: listed }),
+      uninstall: () => { listed = [row('a/b/pdf', 'unchanged')]; return ok({ status: 'confirm', local: 'unchanged' }) },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.removeRecord }))
+    expect(await screen.findByText(en.stateUnchanged)).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(calls.filter(entry => entry.method === 'uninstall')).toHaveLength(1)
+  })
+
+  it('shows an unreadable skill and warns before uninstalling it', async () => {
+    const { calls } = renderList({
+      list: () => ok({ skills: [row('a/b/pdf', 'unreadable')] }),
+      uninstall: (payload) => ok((payload as { confirmed?: boolean }).confirmed === true ? { status: 'uninstalled' } : { status: 'confirm', local: 'unreadable' }),
+    })
+    expect(await screen.findByText(en.stateUnreadable)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.uninstall }))
+    const dialog = await screen.findByRole('alertdialog', { name: en.uninstallTitle })
+    expect(dialog.textContent).toContain(en.unreadableWarning)
+    fireEvent.click(within(dialog).getByRole('button', { name: en.confirmUninstall }))
+    await vi.waitFor(() => expect(calls.at(-2)?.payload).toEqual({ id: 'a/b/pdf', confirmed: true, discardEdits: true }))
+  })
+
+  it('shows a hand-edited install time as written instead of failing', async () => {
+    renderList({ list: () => ok({ skills: [{ skill: { ...record('a/b/pdf'), installedAt: 'yesterday' }, local: 'unchanged' }] }) })
+    expect((await screen.findByRole('listitem', { name: 'a/b/pdf' })).textContent).toContain('yesterday')
+  })
+
+  it('still confirms under Strict Mode', async () => {
+    const { api } = fakeApi({
+      list: () => ok({ skills: [row('a/b/pdf', 'unchanged')] }),
+      uninstall: () => ok({ status: 'confirm', local: 'unchanged' }),
+    })
+    render(<StrictMode><InstalledList t={t} api={api} onChanged={vi.fn<() => void>()} /></StrictMode>)
+    fireEvent.click(await screen.findByRole('button', { name: en.uninstall }))
+    expect(await screen.findByRole('alertdialog')).toBeTruthy()
   })
 })

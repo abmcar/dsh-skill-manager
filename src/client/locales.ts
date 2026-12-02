@@ -42,6 +42,9 @@ export type SkillManagerKey =
   | 'invalidSnapshot'
   | 'reservedFolder'
   | 'tabSearch'
+  | 'stateUnreadable'
+  | 'unreadableWarning'
+  | 'uninstallTitle'
   | 'tabInstalled'
   | 'installedTitle'
   | 'installedEmpty'
@@ -99,6 +102,9 @@ export const en: Record<SkillManagerKey, string> = {
   sourceGone: 'skills.sh no longer serves this skill (Source gone).',
   invalidSnapshot: 'skills.sh sent files that cannot be installed safely: {message}',
   tabSearch: 'Find skills',
+  stateUnreadable: 'Cannot read',
+  unreadableWarning: 'Its files could not be read, so local edits cannot be ruled out.',
+  uninstallTitle: 'Confirm uninstall',
   tabInstalled: 'Installed',
   installedTitle: 'Managed skills',
   installedEmpty: 'No skills installed by Skill Manager yet. Find one in the search tab.',
@@ -158,6 +164,9 @@ export const zh: Record<SkillManagerKey, string> = {
   sourceGone: 'skills.sh 已不再提供这个技能（来源已失效）。',
   invalidSnapshot: 'skills.sh 返回的文件无法安全安装：{message}',
   tabSearch: '查找技能',
+  stateUnreadable: '无法读取',
+  unreadableWarning: '它的文件无法读取，不能排除本地修改。',
+  uninstallTitle: '确认卸载',
   tabInstalled: '已安装',
   installedTitle: '已管理的技能',
   installedEmpty: '技能管理还没有安装任何技能。可以在查找页里安装。',

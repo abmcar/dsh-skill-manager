@@ -69,10 +69,18 @@ function parseInstall(payload: unknown): Parsed<InstallRequest> {
 function parseUninstall(payload: unknown): Parsed<UninstallRequest> {
   const id = parseSkillIdPayload(payload)
   if (!id.ok) return id
-  const { confirmed, discardEdits } = payload as { confirmed?: unknown; discardEdits?: unknown }
+  const { confirmed, discardEdits, recordOnly } = payload as { confirmed?: unknown; discardEdits?: unknown; recordOnly?: unknown }
   const flag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean'
-  if (!flag(confirmed) || !flag(discardEdits)) return { ok: false, message: 'confirmed and discardEdits must be booleans' }
-  return { ok: true, value: { id: id.value.id, ...confirmed === undefined ? {} : { confirmed }, ...discardEdits === undefined ? {} : { discardEdits } } }
+  if (!flag(confirmed) || !flag(discardEdits) || !flag(recordOnly)) return { ok: false, message: 'confirmed, discardEdits and recordOnly must be booleans' }
+  return {
+    ok: true,
+    value: {
+      id: id.value.id,
+      ...confirmed === undefined ? {} : { confirmed },
+      ...discardEdits === undefined ? {} : { discardEdits },
+      ...recordOnly === undefined ? {} : { recordOnly },
+    },
+  }
 }
 
 const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
