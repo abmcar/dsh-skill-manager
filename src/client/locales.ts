@@ -45,6 +45,17 @@ export type SkillManagerKey =
   | 'invalidSnapshot'
   | 'reservedFolder'
   | 'tabSearch'
+  | 'updateAll'
+  | 'updatingAll'
+  | 'updateAllTitle'
+  | 'confirmUpdateAllMessage'
+  | 'updateAllEditsWarning'
+  | 'updateAllSummaryTitle'
+  | 'updateAllSummary'
+  | 'updateAllUpdated'
+  | 'updateAllEdited'
+  | 'close'
+  | 'tabInstalledCount'
   | 'update'
   | 'updateTitle'
   | 'confirmUpdate'
@@ -120,6 +131,17 @@ export const en: Record<SkillManagerKey, string> = {
   sourceGone: 'skills.sh no longer serves this skill (Source gone).',
   invalidSnapshot: 'skills.sh sent files that cannot be installed safely: {message}',
   tabSearch: 'Find skills',
+  updateAll: 'Update all ({count})',
+  updatingAll: 'Updating…',
+  updateAllTitle: 'Confirm update all',
+  confirmUpdateAllMessage: 'Update these {count} skills to their current Snapshots from skills.sh? Each folder will be replaced.',
+  updateAllEditsWarning: 'Skills marked as edited will lose their local edits.',
+  updateAllSummaryTitle: 'Update all results',
+  updateAllSummary: '{updated} updated, {failed} not updated.',
+  updateAllUpdated: 'updated',
+  updateAllEdited: 'edited since the confirmation, not updated; update it from its row.',
+  close: 'Close',
+  tabInstalledCount: 'Installed ({count} updates)',
   update: 'Update',
   updateTitle: 'Confirm update',
   confirmUpdate: 'Yes, update',
@@ -197,6 +219,17 @@ export const zh: Record<SkillManagerKey, string> = {
   sourceGone: 'skills.sh 已不再提供这个技能（来源已失效）。',
   invalidSnapshot: 'skills.sh 返回的文件无法安全安装：{message}',
   tabSearch: '查找技能',
+  updateAll: '全部更新（{count}）',
+  updatingAll: '更新中…',
+  updateAllTitle: '确认全部更新',
+  confirmUpdateAllMessage: '把这 {count} 个技能更新到 skills.sh 上的当前快照？每个文件夹都会被替换。',
+  updateAllEditsWarning: '标为已修改的技能会丢失本地修改。',
+  updateAllSummaryTitle: '全部更新结果',
+  updateAllSummary: '已更新 {updated} 个，未更新 {failed} 个。',
+  updateAllUpdated: '已更新',
+  updateAllEdited: '确认后又被修改，未更新；请在它所在的行单独更新。',
+  close: '关闭',
+  tabInstalledCount: '已安装（{count} 个更新）',
   update: '更新',
   updateTitle: '确认更新',
   confirmUpdate: '确认更新',

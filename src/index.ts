@@ -51,6 +51,8 @@ export function createSkillManager(config: Config, env: Record<string, string | 
  */
 export function apply(ctx: Context, config: Config): void {
   const manager = createSkillManager(config)
+  // Silent checks run whether or not the WebUI is open; their results wait on the Host.
+  ctx.effect(() => manager.startBackgroundChecks(), 'skill-manager: background update checks')
   ctx.inject(['connection'], (scope) => {
     // Own the route's lifetime explicitly: Connection's registry records the
     // route against its own context, so unloading this plugin must remove it.

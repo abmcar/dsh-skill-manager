@@ -5,7 +5,7 @@
  * {@link SkillManager}. No business logic lives here.
  */
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
-import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, OVERWRITE_INTENTS, ROUTE_PATH, isJsonMediaType, type InstallRequest, type OverwriteIntent, type UninstallRequest, type UpdateRequest, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, OVERWRITE_INTENTS, ROUTE_PATH, isJsonMediaType, type InstallRequest, type OverwriteIntent, type UninstallRequest, type UpdateAllRequest, type UpdateRequest, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
 import { isInstallableSkillId } from './skill-id.ts'
 import { ManifestError } from './manifest.ts'
 import { SkillManagerError, type SkillManager } from './skill-manager.ts'
@@ -90,6 +90,27 @@ function parseUpdate(payload: unknown): Parsed<UpdateRequest> {
   return parsed
 }
 
+/** Largest Update all batch; far above any real skill directory, and never below what `updateAll` offers. */
+const MAX_BATCH = 100_000
+
+function parseUpdateAll(payload: unknown): Parsed<UpdateAllRequest> {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { ok: false, message: 'payload must be an object' }
+  const { confirmed, ids, discardEdits } = payload as { confirmed?: unknown; ids?: unknown; discardEdits?: unknown }
+  if (confirmed !== undefined && typeof confirmed !== 'boolean') return { ok: false, message: 'confirmed must be a boolean' }
+  const idList = (value: unknown): value is readonly string[] | undefined => value === undefined
+    || (Array.isArray(value) && value.length <= MAX_BATCH && value.every(id => typeof id === 'string' && isInstallableSkillId(id)))
+  if (!idList(ids) || !idList(discardEdits)) return { ok: false, message: 'ids and discardEdits must be lists of installable Skill IDs' }
+  return { ok: true, value: { ...confirmed === undefined ? {} : { confirmed }, ...ids === undefined ? {} : { ids }, ...discardEdits === undefined ? {} : { discardEdits } } }
+}
+
+function parseSummary(payload: unknown): Parsed<{ readonly refresh?: boolean } | undefined> {
+  if (payload === undefined || payload === null) return { ok: true, value: undefined }
+  if (typeof payload !== 'object' || Array.isArray(payload)) return { ok: false, message: 'payload must be an object' }
+  const { refresh } = payload as { refresh?: unknown }
+  if (refresh !== undefined && typeof refresh !== 'boolean') return { ok: false, message: 'refresh must be a boolean' }
+  return { ok: true, value: refresh === undefined ? {} : { refresh } }
+}
+
 const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   info: { parse: noPayload, run: manager => manager.info() },
   search: { parse: parseSearch, run: (manager, { query }, signal) => manager.search(query, signal) },
@@ -98,8 +119,11 @@ const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   managed: { parse: noPayload, run: manager => manager.managed() },
   list: { parse: noPayload, run: manager => manager.list() },
   uninstall: { parse: parseUninstall, run: (manager, request) => manager.uninstall(request) },
-  checkUpdates: { parse: noPayload, run: (manager, _, signal) => manager.checkUpdates(signal) },
+  // Not cancelled with the page: other callers may have joined the same check.
+  checkUpdates: { parse: noPayload, run: manager => manager.checkUpdates() },
   update: { parse: parseUpdate, run: (manager, request, signal) => manager.update(request, signal) },
+  updateAll: { parse: parseUpdateAll, run: (manager, request) => manager.updateAll(request) },
+  summary: { parse: parseSummary, run: (manager, request) => manager.summary(request?.refresh === true) },
 }
 
 /** HTTP status for each Skill Manager refusal. */

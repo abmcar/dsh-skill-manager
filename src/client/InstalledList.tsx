@@ -9,6 +9,7 @@ import type { LocalState, ManagedSkillStatus, RemoteState, RpcError, UninstallRe
 import { skillPageUrl } from '../skill-id.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
+import { UpdateAllControl } from './UpdateAllControl.tsx'
 import type { SkillManagerKey } from './locales.ts'
 
 type Translate = (key: SkillManagerKey, params?: Record<string, string | number>) => string
@@ -19,6 +20,10 @@ export interface InstalledListProps {
   readonly api: SkillManagerApi
   /** Called after any change to the Managed skills, so other views can refresh. */
   readonly onChanged: () => void
+  /** Told the number of available updates each time the list loads. */
+  readonly onUpdateCount?: (count: number) => void
+  /** Changes when a check lands elsewhere; the rows reload in place, keeping open confirmations and results. */
+  readonly refreshToken?: string | null
 }
 
 type Load =
@@ -208,7 +213,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
  * @param props - translator, Host API and change listener.
  * @returns the list section.
  */
-export function InstalledList({ t, api, onChanged }: InstalledListProps): ReactNode {
+export function InstalledList({ t, api, onChanged, onUpdateCount, refreshToken }: InstalledListProps): ReactNode {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   // The latest load owns the list; a newer one, or unmounting, aborts it.
   const loading = useRef<AbortController>(undefined)
@@ -220,15 +225,26 @@ export function InstalledList({ t, api, onChanged }: InstalledListProps): ReactN
       if (!controller.signal.aborted) setLoad(next)
     }
     api.call('list', undefined, controller.signal).then(
-      reply => settle(reply.ok ? { status: 'ready', skills: reply.value.skills } : { status: 'failed', message: reply.error.message }),
+      (reply) => {
+        settle(reply.ok ? { status: 'ready', skills: reply.value.skills } : { status: 'failed', message: reply.error.message })
+        if (reply.ok && !controller.signal.aborted) onUpdateCount?.(reply.value.skills.filter(entry => entry.remote?.state === 'update-available').length)
+      },
       (error: unknown) => settle({ status: 'failed', message: toError(error).message }),
     )
-  }, [api])
+  }, [api, onUpdateCount])
 
   useEffect(() => {
     reload()
     return () => { loading.current?.abort() }
   }, [reload])
+
+  // A check that landed elsewhere (page open, schedule): reload the rows without remounting them.
+  const seenToken = useRef(refreshToken)
+  useEffect(() => {
+    if (seenToken.current === refreshToken) return
+    seenToken.current = refreshToken
+    reload()
+  }, [refreshToken, reload])
 
   const [check, setCheck] = useState<Check>({ status: 'idle' })
   const checkUpdates = useCallback(() => {
@@ -260,6 +276,7 @@ export function InstalledList({ t, api, onChanged }: InstalledListProps): ReactN
         </button>
         {check.status === 'done' && <span style={{ fontSize: 12, opacity: 0.7 }}>{t('lastChecked', { time: formatTime(check.checkedAt) })}</span>}
       </div>
+      {load.status === 'ready' && <UpdateAllControl t={t} api={api} skills={load.skills} onChanged={changed} />}
       {check.status === 'failed' && (
         <div role="alert" style={{ fontSize: 12 }}>
           {t('checkFailed', { message: check.message })}{' '}
