@@ -12,12 +12,14 @@ You can also install straight from the repository (the built `lib/` is committed
 dsh plugin --profile web add github:abmcar/dsh-skill-manager
 ```
 
+`releases/latest` always points at the newest release. To pin a profile to one version (so a later restore from its lockfile gets the same bytes), use `https://github.com/abmcar/dsh-skill-manager/releases/download/vX.Y.Z/dsh-skill-manager.tgz` instead.
+
 Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Settings → Skill Manager (技能管理).
 
 ## Features
 
-- Search skills on [skills.sh](https://skills.sh) and install them into the DSH skill directory (`$DSH_HOME/skills`, default `~/.dsh/skills`).
-- List, inspect and remove installed skills.
+- Shows the DSH skill directory (`$DSH_HOME/skills`, default `~/.dsh/skills`) in WebUI Settings.
+- Planned for v1.0.0 (tracked in [#1](https://github.com/abmcar/dsh-skill-manager/issues/1)): search skills on [skills.sh](https://skills.sh), install them into the DSH skill directory, and list, update and remove **managed skills** (the ones this plugin installed; other folders in the directory are left alone).
 
 Screenshots: _TBD_.
 
