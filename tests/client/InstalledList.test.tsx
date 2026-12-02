@@ -44,11 +44,12 @@ function renderList(handlers: Record<string, Handler>) {
 
 describe('InstalledList', () => {
   it('lists Managed skills with Source, install time, page link and state', async () => {
-    renderList({ list: () => ok({ skills: [row('a/b/pdf', 'unchanged'), row('a/b/docx', 'modified'), row('c/d/xlsx', 'missing')] }) })
+    renderList({ list: () => ok({ skills: [row('a/b/pdf', 'unchanged', { state: 'up-to-date', checkedAt: '2026-12-02T13:00:00.000Z' }), row('a/b/docx', 'modified'), row('c/d/xlsx', 'missing')] }) })
     const pdf = await screen.findByRole('listitem', { name: 'a/b/pdf' })
     expect(within(pdf).getByRole('link', { name: 'pdf' }).getAttribute('href')).toBe('https://skills.sh/a/b/pdf')
     expect(pdf.textContent).toContain('a/b')
-    expect(pdf.textContent).toContain(en.stateUnchanged)
+    expect(pdf.textContent).toContain(en.remoteUpToDate)
+    expect(pdf.textContent).not.toContain(en.stateUnchanged)
     expect(within(pdf).getByText(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-12-02T12:00:00.000Z')), { exact: false })).toBeTruthy()
     expect(screen.getByRole('listitem', { name: 'a/b/docx' }).textContent).toContain(en.stateModified)
     const xlsx = screen.getByRole('listitem', { name: 'c/d/xlsx' })
@@ -145,7 +146,8 @@ describe('InstalledList', () => {
       install: () => { listed = [row('a/b/pdf', 'unchanged')]; return ok({ status: 'installed', skill: record('a/b/pdf') }) },
     })
     fireEvent.click(await screen.findByRole('button', { name: en.reinstall }))
-    expect(await screen.findByText(en.stateUnchanged)).toBeTruthy()
+    await vi.waitFor(() => expect(screen.queryByText(en.stateMissing)).toBeNull())
+    expect(screen.getByRole('button', { name: en.uninstall })).toBeTruthy()
     expect(calls.filter(entry => entry.method === 'install').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf' }])
     expect(onChanged).toHaveBeenCalled()
   })
@@ -156,7 +158,7 @@ describe('InstalledList', () => {
       uninstall: () => { listed = [row('a/b/pdf', 'unchanged')]; return ok({ status: 'confirm', local: 'unchanged' }) },
     })
     fireEvent.click(await screen.findByRole('button', { name: en.removeRecord }))
-    expect(await screen.findByText(en.stateUnchanged)).toBeTruthy()
+    await vi.waitFor(() => expect(screen.queryByText(en.stateMissing)).toBeNull())
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(calls.filter(entry => entry.method === 'uninstall')).toHaveLength(1)
   })
@@ -187,5 +189,113 @@ describe('InstalledList', () => {
     render(<StrictMode><InstalledList t={t} api={api} onChanged={vi.fn<() => void>()} /></StrictMode>)
     fireEvent.click(await screen.findByRole('button', { name: en.uninstall }))
     expect(await screen.findByRole('alertdialog')).toBeTruthy()
+  })
+})
+
+describe('InstalledList updates', () => {
+  const checked = (state: 'up-to-date' | 'update-available' | 'source-gone') => ({ state, checkedAt: '2026-12-02T13:00:00.000Z' })
+
+  it('checks for updates on request, showing progress, then each skill\'s state', async () => {
+    let finish: (value: unknown) => void = () => {}
+    renderList({
+      list: () => ok({ skills: [row('a/b/pdf', 'unchanged'), row('a/b/docx', 'unchanged')] }),
+      checkUpdates: () => new Promise(resolve => { finish = resolve }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.checkUpdates }))
+    expect((screen.getByRole('button', { name: en.checking }) as HTMLButtonElement).disabled).toBe(true)
+    finish(ok({
+      checkedAt: '2026-12-02T13:00:00.000Z',
+      failed: [],
+      skills: [row('a/b/pdf', 'unchanged', checked('update-available')), row('a/b/docx', 'unchanged', checked('source-gone'))],
+    }))
+    const pdf = await screen.findByRole('listitem', { name: 'a/b/pdf' })
+    expect(pdf.textContent).toContain(en.remoteUpdateAvailable)
+    expect(within(pdf).getByRole('button', { name: en.update })).toBeTruthy()
+    const docx = screen.getByRole('listitem', { name: 'a/b/docx' })
+    expect(docx.textContent).toContain(en.remoteSourceGone)
+    expect(within(docx).queryByRole('button', { name: en.update })).toBeNull()
+    // Source gone skills can still be uninstalled.
+    expect(within(docx).getByRole('button', { name: en.uninstall })).toBeTruthy()
+    expect(screen.getByText(/Last checked/)).toBeTruthy()
+  })
+
+  it('shows skills that could not be checked, keeping their state, with a retry', async () => {
+    let attempt = 0
+    renderList({
+      list: () => ok({ skills: [row('a/b/pdf', 'unchanged', checked('update-available'))] }),
+      checkUpdates: () => {
+        attempt++
+        return ok({
+          checkedAt: '2026-12-02T14:00:00.000Z',
+          failed: attempt === 1 ? [{ id: 'a/b/pdf', code: 'skills-sh/network', message: 'down' }] : [],
+          skills: [row('a/b/pdf', 'unchanged', checked('update-available'))],
+        })
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.checkUpdates }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('a/b/pdf')
+    expect(screen.getByRole('listitem', { name: 'a/b/pdf' }).textContent).toContain(en.remoteUpdateAvailable)
+    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('shows a failed check without changing the list', async () => {
+    renderList({
+      list: () => ok({ skills: [row('a/b/pdf', 'unchanged', checked('up-to-date'))] }),
+      checkUpdates: () => ({ ok: false, error: { code: 'skill-manager/manifest', message: 'bad manifest' } }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.checkUpdates }))
+    expect((await screen.findByRole('alert')).textContent).toContain('bad manifest')
+    expect(screen.getByRole('listitem', { name: 'a/b/pdf' }).textContent).toContain(en.remoteUpToDate)
+  })
+
+  it('confirms an update, warning about local edits; Cancel sends nothing more', async () => {
+    const { calls } = renderList({
+      list: () => ok({ skills: [row('a/b/pdf', 'modified', checked('update-available'))] }),
+      update: () => ok({ status: 'confirm', local: 'modified' }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.update }))
+    const dialog = await screen.findByRole('alertdialog', { name: en.updateTitle })
+    expect(dialog.textContent).toContain(en.modifiedWarning)
+    fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(calls.filter(entry => entry.method === 'update').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf' }])
+  })
+
+  it('updates once confirmed and refreshes the row', async () => {
+    let listed = [row('a/b/pdf', 'unchanged', checked('update-available'))]
+    const { calls, onChanged } = renderList({
+      list: () => ok({ skills: listed }),
+      update: (payload) => {
+        if ((payload as { confirmed?: boolean }).confirmed !== true) return ok({ status: 'confirm', local: 'unchanged' })
+        listed = [row('a/b/pdf', 'unchanged', checked('up-to-date'))]
+        return ok({ status: 'updated', skill: record('a/b/pdf') })
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.update }))
+    fireEvent.click(await screen.findByRole('button', { name: en.confirmUpdate }))
+    expect(await screen.findByText(en.remoteUpToDate)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.update })).toBeNull()
+    expect(calls.filter(entry => entry.method === 'update').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf' }, { id: 'a/b/pdf', confirmed: true }])
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('shows a failed update in place with retry, and Source gone in words', async () => {
+    let attempt = 0
+    renderList({
+      list: () => ok({ skills: [row('a/b/pdf', 'unchanged', checked('update-available'))] }),
+      update: (payload) => {
+        if ((payload as { confirmed?: boolean }).confirmed !== true) return ok({ status: 'confirm', local: 'unchanged' })
+        attempt++
+        return { ok: false, error: { code: 'skills-sh/not-found', message: 'gone' } }
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.update }))
+    fireEvent.click(await screen.findByRole('button', { name: en.confirmUpdate }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(en.sourceGone)
+    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
+    await vi.waitFor(() => expect(attempt).toBe(2))
   })
 })

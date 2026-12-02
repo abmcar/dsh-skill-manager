@@ -121,10 +121,10 @@ describe('update one skill', () => {
   })
 
   it.each([
-    ['a network failure', 503, 'network'],
-    ['a bad file', { files: [{ path: 'SKILL.md', contents: 'no front matter' }], hash: 'snap-3' }, undefined],
-    ['a path escape', { files: [...pdf2.files, { path: '../../evil', contents: 'x' }], hash: 'snap-3' }, undefined],
-  ] as const)('keeps the old folder and Manifest entry after %s', async (_, reply, kind) => {
+    ['a network failure', 503, 'SkillsShError'],
+    ['a bad file', { files: [{ path: 'SKILL.md', contents: 'no front matter' }], hash: 'snap-3' }, 'InvalidSnapshotError'],
+    ['a path escape', { files: [...pdf2.files, { path: '../../evil', contents: 'x' }], hash: 'snap-3' }, 'InvalidSnapshotError'],
+  ] as const)('keeps the old folder and Manifest entry after %s', async (_, reply, name) => {
     const { manager: skills, catalog } = await installed()
     const before = await readManifest()
     catalog['anthropics/skills/pdf'] = reply as never
@@ -134,8 +134,7 @@ describe('update one skill', () => {
     } catch (caught: unknown) {
       error = caught
     }
-    expect(error).toBeInstanceOf(Error)
-    if (kind !== undefined) expect(error).toMatchObject({ kind })
+    expect(error).toMatchObject({ name })
     expect(await readFile(join(skillDir, 'pdf', 'scripts', 'fill.py'), 'utf8')).toBe('print(1)\n')
     expect(await readManifest()).toEqual(before)
     expect(await entries()).toEqual([MANIFEST_FILE, 'docx', 'pdf'])

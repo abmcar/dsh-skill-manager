@@ -42,6 +42,18 @@ export type SkillManagerKey =
   | 'invalidSnapshot'
   | 'reservedFolder'
   | 'tabSearch'
+  | 'update'
+  | 'updateTitle'
+  | 'confirmUpdate'
+  | 'confirmUpdateMessage'
+  | 'remoteUpToDate'
+  | 'remoteUpdateAvailable'
+  | 'remoteSourceGone'
+  | 'checkUpdates'
+  | 'checking'
+  | 'lastChecked'
+  | 'checkFailed'
+  | 'checkPartlyFailed'
   | 'stateUnreadable'
   | 'unreadableWarning'
   | 'uninstallTitle'
@@ -102,6 +114,18 @@ export const en: Record<SkillManagerKey, string> = {
   sourceGone: 'skills.sh no longer serves this skill (Source gone).',
   invalidSnapshot: 'skills.sh sent files that cannot be installed safely: {message}',
   tabSearch: 'Find skills',
+  update: 'Update',
+  updateTitle: 'Confirm update',
+  confirmUpdate: 'Yes, update',
+  confirmUpdateMessage: 'Update {name} to the current Snapshot from skills.sh? Its folder will be replaced.',
+  remoteUpToDate: 'Up to date',
+  remoteUpdateAvailable: 'Update available',
+  remoteSourceGone: 'Source gone',
+  checkUpdates: 'Check for updates',
+  checking: 'Checking…',
+  lastChecked: 'Last checked {time}',
+  checkFailed: 'Could not check for updates: {message}',
+  checkPartlyFailed: '{count} skills could not be checked and keep their last known state: {ids}.',
   stateUnreadable: 'Cannot read',
   unreadableWarning: 'Its files could not be read, so local edits cannot be ruled out.',
   uninstallTitle: 'Confirm uninstall',
@@ -110,7 +134,7 @@ export const en: Record<SkillManagerKey, string> = {
   installedEmpty: 'No skills installed by Skill Manager yet. Find one in the search tab.',
   installedLoadFailed: 'Could not load the Managed skills: {message}',
   installedAt: 'Installed {time}',
-  stateUnchanged: 'Up to date',
+  stateUnchanged: 'Not modified',
   stateModified: 'Locally modified',
   stateMissing: 'Missing locally',
   uninstall: 'Uninstall',
@@ -164,6 +188,18 @@ export const zh: Record<SkillManagerKey, string> = {
   sourceGone: 'skills.sh 已不再提供这个技能（来源已失效）。',
   invalidSnapshot: 'skills.sh 返回的文件无法安全安装：{message}',
   tabSearch: '查找技能',
+  update: '更新',
+  updateTitle: '确认更新',
+  confirmUpdate: '确认更新',
+  confirmUpdateMessage: '把 {name} 更新到 skills.sh 上的当前快照？它的文件夹会被替换。',
+  remoteUpToDate: '最新',
+  remoteUpdateAvailable: '有更新',
+  remoteSourceGone: '来源已失效',
+  checkUpdates: '检查更新',
+  checking: '检查中…',
+  lastChecked: '上次检查 {time}',
+  checkFailed: '检查更新失败：{message}',
+  checkPartlyFailed: '{count} 个技能未能检查，保留上次的状态：{ids}。',
   stateUnreadable: '无法读取',
   unreadableWarning: '它的文件无法读取，不能排除本地修改。',
   uninstallTitle: '确认卸载',
@@ -172,7 +208,7 @@ export const zh: Record<SkillManagerKey, string> = {
   installedEmpty: '技能管理还没有安装任何技能。可以在查找页里安装。',
   installedLoadFailed: '无法加载已管理的技能：{message}',
   installedAt: '安装于 {time}',
-  stateUnchanged: '最新',
+  stateUnchanged: '未修改',
   stateModified: '本地已修改',
   stateMissing: '本地缺失',
   uninstall: '卸载',

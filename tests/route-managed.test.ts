@@ -42,3 +42,29 @@ describe('list and uninstall over the route', () => {
     expect(await send({ method: 'uninstall', payload })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'skill-manager/bad-request' } } })
   })
 })
+
+describe('updates over the route', () => {
+  it('checks for updates and updates one skill once confirmed', async () => {
+    const { send, manager: skills } = routeOver()
+    await skills.install({ id: 'anthropics/skills/pdf' })
+    expect(await send({ method: 'checkUpdates' })).toMatchObject({
+      status: 200, body: { ok: true, value: { failed: [], skills: [{ skill: { id: 'anthropics/skills/pdf' }, remote: { state: 'up-to-date' } }] } },
+    })
+    expect(await send({ method: 'update', payload: { id: 'anthropics/skills/pdf' } })).toMatchObject({ body: { value: { status: 'confirm', local: 'unchanged' } } })
+    expect(await send({ method: 'update', payload: { id: 'anthropics/skills/pdf', confirmed: true } })).toMatchObject({ body: { value: { status: 'updated' } } })
+  })
+
+  it.each([
+    ['recordOnly', { id: 'anthropics/skills/pdf', confirmed: true, recordOnly: true }],
+    ['a non-boolean confirmation', { id: 'anthropics/skills/pdf', confirmed: 1 }],
+    ['an uninstallable id', { id: 'mintlify.com/x', confirmed: true }],
+  ])('rejects an update with %s', async (_, payload) => {
+    const { send } = routeOver()
+    expect(await send({ method: 'update', payload })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'skill-manager/bad-request' } } })
+  })
+
+  it('rejects a payload for checkUpdates', async () => {
+    const { send } = routeOver()
+    expect(await send({ method: 'checkUpdates', payload: { all: true } })).toMatchObject({ status: 400 })
+  })
+})

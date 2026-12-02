@@ -121,7 +121,7 @@ describe('SkillManagerPage tabs', () => {
       switch (method) {
         case 'info': return { ok: true, value: { skillDir: '/d' } }
         case 'managed': return { ok: true, value: { skills: [managedSkill] } }
-        case 'list': return { ok: true, value: { skills: [{ skill: managedSkill, local: 'modified' }] } }
+        case 'list': return { ok: true, value: { skills: [{ skill: managedSkill, local: 'modified', remote: null }] } }
         case 'search': return { ok: true, value: { query: 'pd', results: [] } }
         default: throw new Error(method)
       }
