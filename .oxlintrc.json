@@ -15,6 +15,14 @@
   ],
   "rules": {
     "react/react-in-jsx-scope": "off",
-    "import/no-empty-named-blocks": "off"
+    "import/no-empty-named-blocks": "off",
+    "eslint/no-underscore-dangle": [
+      "warn",
+      {
+        "allow": [
+          "__DSH_TRANSPORT__"
+        ]
+      }
+    ]
   }
 }

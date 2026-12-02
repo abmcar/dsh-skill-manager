@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSkillManagerApi } from '../../src/client/api-client.ts'
 
 type Sent = { input: string, init: RequestInit }
@@ -43,5 +43,30 @@ describe('Skill Manager API client', () => {
   ])('throws on a malformed info success with %s', async (_, body) => {
     const api = createSkillManagerApi(fakeFetch(Response.json(body)))
     await expect(api.call('info', undefined)).rejects.toThrow('malformed info result')
+  })})
+
+describe('Skill Manager API client transport', () => {
+  const page = globalThis as { __DSH_TRANSPORT__?: { fetch?: typeof fetch } }
+
+  afterEach(() => {
+    delete page.__DSH_TRANSPORT__
+    vi.unstubAllGlobals()
+  })
+
+  it('sends through the shell-supplied DSH transport when the Host runs elsewhere (worker WebUI)', async () => {
+    const carried: Sent[] = []
+    const browser = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', browser)
+    page.__DSH_TRANSPORT__ = { fetch: fakeFetch(Response.json({ ok: true, value: { skillDir: '/w/skills' } }), carried) }
+    await expect(createSkillManagerApi().call('info', undefined)).resolves.toEqual({ ok: true, value: { skillDir: '/w/skills' } })
+    expect(carried.map(request => request.input)).toEqual(['api/skill-manager'])
+    expect(browser).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the browser fetch on a served page', async () => {
+    const sent: Sent[] = []
+    vi.stubGlobal('fetch', fakeFetch(Response.json({ ok: true, value: { skillDir: '/s/skills' } }), sent))
+    await expect(createSkillManagerApi().call('info', undefined)).resolves.toEqual({ ok: true, value: { skillDir: '/s/skills' } })
+    expect(sent).toHaveLength(1)
   })
 })
