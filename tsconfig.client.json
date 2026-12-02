@@ -1,0 +1,8 @@
+{
+  "//": "Browser program: src/client plus the browser-safe shared protocol.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"]
+  },
+  "include": ["src/client", "src/protocol.ts", "tests/client"]
+}

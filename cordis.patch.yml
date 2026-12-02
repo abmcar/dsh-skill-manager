@@ -1,0 +1,6 @@
+# The dsh-skill-manager bundle layer. One row mounts the Host half
+# (lib/index.js); the client module system attaches the browser half
+# (exports["./client"]) to this same row because it names the bare package.
+- insert:
+    - id: skill-manager
+      name: dsh-skill-manager
