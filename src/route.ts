@@ -7,7 +7,10 @@
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
 import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, ROUTE_PATH, isJsonMediaType, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
 import { isInstallableSkillId } from './skill-id.ts'
-import type { SkillManager } from './skill-manager.ts'
+import { ManifestError } from './manifest.ts'
+import type { OverwriteIntent } from './protocol.ts'
+import { SkillManagerError, type SkillManager } from './skill-manager.ts'
+import { InvalidSnapshotError } from './snapshot.ts'
 import { SkillsShError } from './skills-sh/client.ts'
 
 /** A method's payload validator and its dispatch onto the Skill Manager. */
@@ -50,10 +53,24 @@ function parseDescribe(payload: unknown): Parsed<{ readonly id: string }> {
     : { ok: false, message: 'id must be an installable owner/repo/slug Skill ID' }
 }
 
+const INTENTS: readonly unknown[] = ['reinstall', 'conflict'] satisfies readonly OverwriteIntent[]
+
+function parseInstall(payload: unknown): Parsed<{ readonly id: string; readonly overwrite?: OverwriteIntent }> {
+  const id = parseDescribe(payload)
+  if (!id.ok) return id
+  const { overwrite } = payload as { overwrite?: unknown }
+  if (overwrite === undefined || overwrite === null) return id
+  return INTENTS.includes(overwrite)
+    ? { ok: true, value: { id: id.value.id, overwrite: overwrite as OverwriteIntent } }
+    : { ok: false, message: 'overwrite must be "reinstall" or "conflict"' }
+}
+
 const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   info: { parse: noPayload, run: manager => manager.info() },
   search: { parse: parseSearch, run: (manager, { query }, signal) => manager.search(query, signal) },
   describe: { parse: parseDescribe, run: (manager, { id }, signal) => manager.describe(id, signal) },
+  install: { parse: parseInstall, run: (manager, { id, overwrite }, signal) => manager.install(id, overwrite, signal) },
+  managed: { parse: noPayload, run: manager => manager.managed() },
 }
 
 function isMethod(name: string): name is RpcMethod {
@@ -102,6 +119,9 @@ async function handle(manager: SkillManager, request: Request): Promise<Response
     if (request.signal.aborted) return failure(499, 'skill-manager/cancelled', 'request cancelled by the page')
     // skills.sh failures keep their typed kind, so the page can render each one.
     if (error instanceof SkillsShError) return failure(502, `skills-sh/${error.kind}`, error.message)
+    if (error instanceof InvalidSnapshotError) return failure(502, 'skill-manager/invalid-snapshot', error.message)
+    if (error instanceof SkillManagerError) return failure(409, `skill-manager/${error.code}`, error.message)
+    if (error instanceof ManifestError) return failure(500, 'skill-manager/manifest', error.message)
     return failure(500, 'skill-manager/internal', error instanceof Error ? error.message : String(error))
   }
 }
