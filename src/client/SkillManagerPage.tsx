@@ -1,5 +1,5 @@
 /** The Skill Manager page inside the DSH Settings panel. */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ManagedSkill, SearchResult, SkillManagerInfo } from '../protocol.ts'
 import { InstallAction } from './InstallAction.tsx'
 import type { SkillManagerKey } from './locales.ts'
@@ -13,25 +13,35 @@ export interface SkillManagerPageProps {
 }
 
 /**
- * The Skill IDs of every Managed skill, loaded once and extended as installs finish.
- * A failed load leaves the set empty: markers are a convenience, and the Host still asks before any overwrite.
+ * The Skill IDs of every Managed skill, from the Manifest. An install marks its
+ * skill at once and then reloads the list, since a Conflict may have displaced
+ * another Managed skill. A failed load keeps the last known set: markers are a
+ * convenience, and the Host still asks before any overwrite.
  */
-function useManagedIds(api: SkillManagerApi): { readonly ids: ReadonlySet<string>; readonly add: (skill: ManagedSkill) => void } {
+function useManagedIds(api: SkillManagerApi): { readonly ids: ReadonlySet<string>; readonly installed: (skill: ManagedSkill) => void } {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
-  useEffect(() => {
+  // The latest load owns the set; starting another, or unmounting, aborts it.
+  const loading = useRef<AbortController>(undefined)
+  const load = useCallback(() => {
+    loading.current?.abort()
     const controller = new AbortController()
+    loading.current = controller
     api.call('managed', undefined, controller.signal).then(
       (reply) => {
-        if (!reply.ok || controller.signal.aborted) return
-        const loaded = reply.value.skills.map(skill => skill.id)
-        setIds(previous => new Set([...previous, ...loaded]))
+        if (reply.ok && !controller.signal.aborted) setIds(new Set(reply.value.skills.map(skill => skill.id)))
       },
       () => {},
     )
-    return () => { controller.abort() }
   }, [api])
-  const add = useCallback((skill: ManagedSkill) => { setIds(previous => new Set(previous).add(skill.id)) }, [])
-  return { ids, add }
+  useEffect(() => {
+    load()
+    return () => { loading.current?.abort() }
+  }, [load])
+  const installed = useCallback((skill: ManagedSkill) => {
+    setIds(previous => new Set(previous).add(skill.id))
+    load()
+  }, [load])
+  return { ids, installed }
 }
 
 type Outcome =
@@ -65,7 +75,7 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
 
   const managed = useManagedIds(api)
   const renderAction = useCallback((row: SearchResult) => (
-    <InstallAction t={t} api={api} result={row} managed={managed.ids.has(row.id)} onInstalled={managed.add} />
+    <InstallAction t={t} api={api} result={row} managed={managed.ids.has(row.id)} onInstalled={managed.installed} />
   ), [t, api, managed])
 
   const state = result?.attempt === attempt ? result.outcome : { status: 'loading' as const }

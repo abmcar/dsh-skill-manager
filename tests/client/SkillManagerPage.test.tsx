@@ -55,13 +55,19 @@ describe('SkillManagerPage installed markers', () => {
   const row = (id: string) => ({ id, source: id.split('/').slice(0, 2).join('/'), slug: id.split('/')[2] ?? '', name: id, installs: 1, installable: true, pageUrl: `https://skills.sh/${id}` })
 
   it('marks results that are already Managed skills, and marks new installs at once', async () => {
+    // A fake Host whose Manifest follows installs; installing docx displaces nothing here.
+    const manifest = [skill]
     const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
       switch (method) {
         case 'info': return { ok: true, value: { skillDir: '/d' } }
-        case 'managed': return { ok: true, value: { skills: [skill] } }
+        case 'managed': return { ok: true, value: { skills: [...manifest] } }
         case 'search': return { ok: true, value: { query: 'pdf', results: [row('anthropics/skills/pdf'), row('other/repo/docx')] } }
         case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
-        case 'install': return { ok: true, value: { status: 'installed', skill: { ...skill, id: 'other/repo/docx', folder: 'docx' } } }
+        case 'install': {
+          const record = { ...skill, id: 'other/repo/docx', folder: 'docx' }
+          manifest.push(record)
+          return { ok: true, value: { status: 'installed', skill: record } }
+        }
         default: throw new Error(method)
       }
     })
@@ -74,5 +80,33 @@ describe('SkillManagerPage installed markers', () => {
 
     fireEvent.click(within(docx).getByRole('button', { name: 'Install' }))
     expect(await within(docx).findByText('Installed')).toBeTruthy()
+    // The page reloads the Manifest after an install, so it stays in step with the Host.
+    await vi.waitFor(() => expect(call.mock.calls.filter(([method]) => method === 'managed')).toHaveLength(2))
+    expect(within(screen.getByRole('listitem', { name: 'other/repo/docx' })).getByText('Installed')).toBeTruthy()
+  })
+
+  it('drops the marker of a Managed skill displaced by a Conflict', async () => {
+    let manifest = [skill]
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [...manifest] } }
+        case 'search': return { ok: true, value: { query: 'pdf', results: [row('anthropics/skills/pdf'), row('openai/skills/pdf')] } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': {
+          const record = { ...skill, id: 'openai/skills/pdf' }
+          manifest = [record]
+          return { ok: true, value: { status: 'installed', skill: record } }
+        }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
+    const anthropic = await screen.findByRole('listitem', { name: 'anthropics/skills/pdf' })
+    expect(within(anthropic).getByText('Installed')).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByRole('button', { name: 'Install' }))
+    await vi.waitFor(() => expect(within(screen.getByRole('listitem', { name: 'anthropics/skills/pdf' })).queryByText('Installed')).toBeNull())
+    expect(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByText('Installed')).toBeTruthy()
   })
 })

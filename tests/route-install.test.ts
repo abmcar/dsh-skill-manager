@@ -57,6 +57,8 @@ describe('install over the route', () => {
     ['a non-installable Source', { id: 'mintlify.com/mintlify' }],
     ['a path escape', { id: '../../x/y' }],
     ['an unknown intent', { id: 'a/b/c', overwrite: 'yes' }],
+    ['an owner without the conflict intent', { id: 'a/b/c', overwrite: 'reinstall', owner: 'x/y/c' }],
+    ['a non-string owner', { id: 'a/b/c', overwrite: 'conflict', owner: 1 }],
     ['no payload', undefined],
   ])('rejects %s without calling skills.sh', async (_, payload) => {
     const { send, urls } = routeOver(() => Response.json(snapshot))

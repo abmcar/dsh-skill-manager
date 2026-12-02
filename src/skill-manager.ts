@@ -4,12 +4,13 @@
  * uninstall); the Host route
  * stays a thin dispatch onto it (ADR-0002).
  */
+import type { Stats } from 'node:fs'
 import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { readManifest, writeManifest } from './manifest.ts'
-import type { InstallResult, ManagedList, ManagedSkill, OverwriteIntent, SearchResponse, SkillDescription, SkillManagerInfo } from './protocol.ts'
-import { isInstallableSkillId } from './skill-id.ts'
+import type { InstallConfirmation, InstallRequest, InstallResult, ManagedList, ManagedSkill, SearchResponse, SkillDescription, SkillManagerInfo } from './protocol.ts'
+import { parseSkillId } from './skill-id.ts'
 import { hashSkillFolder, parseSnapshot, writeSnapshot } from './snapshot.ts'
 import { describeSkill, searchSkills } from './skills-sh/api.ts'
 import { createSkillsShClient, type SkillsShClient } from './skills-sh/client.ts'
@@ -31,18 +32,17 @@ export const STAGING_PREFIX = '.skill-manager-tmp-'
 export class SkillManagerError extends Error {
   override readonly name = 'SkillManagerError'
 
-  constructor(readonly code: 'reserved-folder', message: string) {
+  constructor(readonly code: 'reserved-folder' | 'rollback-failed', message: string) {
     super(message)
   }
 }
 
-/** Whether a path exists, without following a symlink at it. */
-async function exists(path: string): Promise<boolean> {
+/** Stat a path without following a symlink at it; undefined when nothing is there. */
+async function lstatOrUndefined(path: string): Promise<Stats | undefined> {
   try {
-    await lstat(path)
-    return true
+    return await lstat(path)
   } catch (error: unknown) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
 }
@@ -115,51 +115,61 @@ export class SkillManager {
    * Install a skill from its skills.sh Snapshot into `<skillDir>/<slug>`.
    *
    * An existing folder is replaced only with the matching overwrite intent:
-   * `reinstall` for the same Managed skill, `conflict` for anything else.
-   * Without it, nothing is downloaded and a confirmation is returned. The
-   * Snapshot is written to a staging folder inside the DSH skill directory,
-   * validated and hashed, then renamed into place; any failure before that
-   * rename leaves the directory and the Manifest as they were.
-   * @param id - an Installable Skill ID.
-   * @param overwrite - what the user confirmed may be overwritten.
+   * `reinstall` for the same Managed skill, `conflict` (naming the Managed
+   * owner the user saw, if any) for anything else. Without it, nothing is
+   * downloaded and a confirmation is returned. The Snapshot is written to a
+   * staging folder inside the DSH skill directory, validated and hashed; the
+   * folder and Manifest are then checked again, and only then is the Snapshot
+   * renamed into place. Any failure before that leaves the directory and the
+   * Manifest as they were.
+   * @param request - an Installable Skill ID and what the user confirmed.
    * @param signal - aborts the download; ignored once files are being swapped in.
    * @throws {SkillsShError} when the download fails (`not-found` means Source gone).
    * @throws {InvalidSnapshotError} when the Snapshot is malformed or has an unsafe path.
-   * @throws {SkillManagerError} for a reserved folder name.
+   * @throws {SkillManagerError} for a reserved folder name, or a rollback that could not restore the old folder.
    * @throws {ManifestError} when the Manifest cannot be read.
    */
-  install(id: string, overwrite?: OverwriteIntent, signal?: AbortSignal): Promise<InstallResult> {
-    return this.#exclusive(() => this.#install(id, overwrite, signal))
+  install(request: InstallRequest, signal?: AbortSignal): Promise<InstallResult> {
+    return this.#exclusive(() => this.#install(request, signal))
   }
 
-  async #install(id: string, overwrite: OverwriteIntent | undefined, signal: AbortSignal | undefined): Promise<InstallResult> {
-    if (!isInstallableSkillId(id)) throw new RangeError(`skill ${JSON.stringify(id)} is not installable via skills.sh`)
-    const slash = id.lastIndexOf('/')
-    const source = id.slice(0, slash)
-    const folder = id.slice(slash + 1)
+  /** Read who owns the target folder now, and whether it exists. */
+  async #inspect(folder: string): Promise<TargetState> {
+    const { skills } = await readManifest(this.#skillDir)
+    const stat = await lstatOrUndefined(join(this.#skillDir, folder))
+    let owner = skills.find(skill => skill.folder === folder)
+    // On a case-insensitive disk another spelling may name the same entry; on a case-sensitive one it does not.
+    if (owner === undefined && stat !== undefined) {
+      for (const skill of skills) {
+        if (!sameFolder(skill.folder, folder)) continue
+        const other = await lstatOrUndefined(join(this.#skillDir, skill.folder))
+        if (other !== undefined && other.ino === stat.ino && other.dev === stat.dev) {
+          owner = skill
+          break
+        }
+      }
+    }
+    return { skills, owner, occupied: stat !== undefined }
+  }
+
+  async #install(request: InstallRequest, signal: AbortSignal | undefined): Promise<InstallResult> {
+    const { id } = request
+    const parts = parseSkillId(id)
+    if (parts === undefined) throw new RangeError(`skill ${JSON.stringify(id)} is not installable via skills.sh`)
+    const { source, slug: folder } = parts
     // `.system`, dot-folders and the plugin's own files are never install targets, even with confirmation.
     if (folder.startsWith('.')) {
       throw new SkillManagerError('reserved-folder', `the folder name ${JSON.stringify(folder)} is reserved in the DSH skill directory`)
     }
     const skillDir = this.#skillDir
     const target = join(skillDir, folder)
-    const { skills } = await readManifest(skillDir)
-    const owner = skills.find(skill => sameFolder(skill.folder, folder))
-    const occupied = await exists(target)
-    if (owner !== undefined && owner.id !== id) {
-      if (overwrite !== 'conflict') return { status: 'confirm', reason: 'conflict', folder, owner: { kind: 'managed', id: owner.id } }
-    } else if (occupied) {
-      const reason = owner === undefined ? 'conflict' : 'reinstall'
-      if (overwrite !== reason) {
-        return reason === 'reinstall'
-          ? { status: 'confirm', reason, folder }
-          : { status: 'confirm', reason, folder, owner: { kind: 'unmanaged' } }
-      }
-    }
+    const before = confirmationFor(request, folder, await this.#inspect(folder))
+    if (before !== undefined) return before
 
     const snapshot = parseSnapshot(await this.#skillsSh.getJson(`/api/download/${id}`, signal))
     await mkdir(skillDir, { recursive: true })
     const staging = await mkdtemp(join(skillDir, STAGING_PREFIX))
+    let keepStaging = false
     try {
       // Staged one level down, so DSH's watcher (depth 1) never sees a half-written SKILL.md.
       const payload = join(staging, 'skill')
@@ -167,8 +177,13 @@ export class SkillManager {
       const hashes = await hashSkillFolder(payload)
       signal?.throwIfAborted()
 
+      // The folder or Manifest may have changed during the download: the confirmation must still hold.
+      const state = await this.#inspect(folder)
+      const after = confirmationFor(request, folder, state)
+      if (after !== undefined) return after
+
       const time = this.#now().toISOString()
-      const previous = skills.find(skill => skill.id === id)
+      const previous = state.skills.find(skill => skill.id === id)
       const record: ManagedSkill = {
         id,
         source,
@@ -180,24 +195,58 @@ export class SkillManager {
         updatedAt: time,
       }
       const backup = join(staging, 'previous')
-      const replaced = await exists(target)
-      if (replaced) await rename(target, backup)
+      if (state.occupied) await rename(target, backup)
       try {
         await rename(payload, target)
         try {
           // The folder now belongs to this Skill ID alone.
-          await writeManifest(skillDir, [...skills.filter(skill => skill.id !== id && !sameFolder(skill.folder, folder)), record])
+          await writeManifest(skillDir, [...state.skills.filter(skill => skill.id !== id && skill !== state.owner), record])
         } catch (error: unknown) {
           await rename(target, payload)
           throw error
         }
       } catch (error: unknown) {
-        if (replaced) await rename(backup, target)
+        if (state.occupied) {
+          try {
+            await rename(backup, target)
+          } catch {
+            // The backup is now the only copy of the old folder: keep it and say where it is.
+            keepStaging = true
+            throw new SkillManagerError('rollback-failed', `install failed and the previous folder could not be put back; it is kept at ${backup}`)
+          }
+        }
         throw error
       }
       return { status: 'installed', skill: record }
     } finally {
-      await rm(staging, { recursive: true, force: true })
+      // Cleanup trouble never turns a committed install (or an earlier failure) into a different outcome.
+      if (!keepStaging) await rm(staging, { recursive: true, force: true }).catch(() => {})
     }
   }
+}
+
+/** The target folder as found on disk and in the Manifest. */
+interface TargetState {
+  readonly skills: readonly ManagedSkill[]
+  /** The Managed skill whose folder is the target entry, if any. */
+  readonly owner: ManagedSkill | undefined
+  readonly occupied: boolean
+}
+
+/**
+ * Decide whether an install may proceed.
+ * @returns the confirmation to ask for, or undefined when the request's intent covers the current state.
+ */
+function confirmationFor(request: InstallRequest, folder: string, { owner, occupied }: TargetState): InstallConfirmation | undefined {
+  if (owner !== undefined && owner.id !== request.id) {
+    // The user must have confirmed replacing this very owner, not whoever held the folder earlier.
+    const confirmed = request.overwrite === 'conflict' && request.owner === owner.id
+    return confirmed ? undefined : { status: 'confirm', reason: 'conflict', folder, owner: { kind: 'managed', id: owner.id } }
+  }
+  if (!occupied) return undefined
+  if (owner === undefined) {
+    const confirmed = request.overwrite === 'conflict' && request.owner === undefined
+    return confirmed ? undefined : { status: 'confirm', reason: 'conflict', folder, owner: { kind: 'unmanaged' } }
+  }
+  return request.overwrite === 'reinstall' ? undefined : { status: 'confirm', reason: 'reinstall', folder }
 }

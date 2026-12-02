@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
+import { isRecord } from './protocol.ts'
 
 /** One file of a Snapshot, with a relative POSIX path. */
 export interface SnapshotFile {
@@ -40,8 +41,6 @@ export class InvalidSnapshotError extends Error {
   override readonly name = 'InvalidSnapshotError'
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /**
  * Check one Snapshot file path.
  * @param path - untrusted path from skills.sh.
@@ -53,6 +52,8 @@ export function unsafePathReason(path: string): string | undefined {
   if (path.includes('\0')) return 'contains a NUL byte'
   if (path.includes('\\')) return 'contains a backslash'
   if (path.startsWith('/') || /^[A-Za-z]:/.test(path)) return 'is absolute'
+  // On NTFS `name:stream` writes an alternate data stream that no folder listing shows.
+  if (path.includes(':')) return 'contains a colon'
   const segments = path.split('/')
   if (segments.length > MAX_DEPTH) return 'is nested too deep'
   if (segments.includes('..')) return 'has a .. segment'
@@ -67,7 +68,7 @@ export function unsafePathReason(path: string): string | undefined {
  * @throws {InvalidSnapshotError} when the body is malformed or any path is unsafe.
  */
 export function parseSnapshot(body: unknown): Snapshot {
-  if (!isObject(body) || !Array.isArray(body.files)) throw new InvalidSnapshotError('skills.sh sent a download without a file list')
+  if (!isRecord(body) || !Array.isArray(body.files)) throw new InvalidSnapshotError('skills.sh sent a download without a file list')
   const { hash } = body
   if (typeof hash !== 'string' || hash === '' || hash.length > MAX_HASH_LENGTH) {
     throw new InvalidSnapshotError('skills.sh sent a download without a Snapshot hash')
@@ -77,7 +78,7 @@ export function parseSnapshot(body: unknown): Snapshot {
   const files: SnapshotFile[] = []
   const seen = new Set<string>()
   for (const raw of body.files as unknown[]) {
-    if (!isObject(raw) || typeof raw.path !== 'string' || typeof raw.contents !== 'string') {
+    if (!isRecord(raw) || typeof raw.path !== 'string' || typeof raw.contents !== 'string') {
       throw new InvalidSnapshotError('skills.sh sent a file entry without a path and text contents')
     }
     const reason = unsafePathReason(raw.path)
@@ -96,8 +97,39 @@ export function parseSnapshot(body: unknown): Snapshot {
       }
     }
   }
-  if (!files.some(file => file.path === 'SKILL.md')) throw new InvalidSnapshotError('the Snapshot has no SKILL.md at its root')
+  const skillMd = files.find(file => file.path === 'SKILL.md')
+  if (skillMd === undefined) throw new InvalidSnapshotError('the Snapshot has no SKILL.md at its root')
+  const reason = unloadableReason(skillMd.contents)
+  if (reason !== undefined) throw new InvalidSnapshotError(`DSH could not load this skill: its SKILL.md ${reason}`)
   return { files, hash }
+}
+
+/** DSH's skill name rule (rc5 `@deepseek-ai/dsh-skill`). */
+const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+/**
+ * Check the SKILL.md front matter DSH needs to load a skill: a `---` block with a
+ * kebab-case `name` and a `description`. A light line-based check (no YAML
+ * parser), so a skill that would replace a working one is at least loadable.
+ * @param text - SKILL.md contents.
+ * @returns a reason when DSH would skip the file, otherwise undefined.
+ */
+export function unloadableReason(text: string): string | undefined {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+  if (lines[0]?.trim() !== '---') return 'has no front matter'
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
+  if (end < 0) return 'has no closing front matter line'
+  const block = lines.slice(1, end)
+  const field = (key: string): string | undefined => {
+    const line = block.find(entry => entry.startsWith(`${key}:`))
+    return line?.slice(key.length + 1).trim()
+  }
+  const name = field('name')?.replace(/^(['"])(.*)\1$/, '$2')
+  if (name === undefined || name === '') return 'has no name'
+  if (!SKILL_NAME.test(name)) return `has an invalid name ${JSON.stringify(name)}`
+  const description = field('description')
+  if (description === undefined || description === '' || description === '""' || description === "''") return 'has no description'
+  return undefined
 }
 
 /** Whether `child` is `parent` itself or lies inside it. */
@@ -144,19 +176,20 @@ const sha256 = (data: string | Buffer): string => createHash('sha256').update(da
  * @throws {InvalidSnapshotError} when the folder holds a symlink or another non-regular entry.
  */
 export async function hashSkillFolder(folder: string): Promise<FolderHashes> {
-  const files: Record<string, string> = {}
+  // A Map: a file named `__proto__` must count like any other.
+  const files = new Map<string, string>()
   async function walk(dir: string, prefix: string): Promise<void> {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`
       const full = join(dir, entry.name)
       if (entry.isDirectory()) await walk(full, path)
-      else if (entry.isFile()) files[path] = sha256(await readFile(full))
+      else if (entry.isFile()) files.set(path, sha256(await readFile(full)))
       else throw new InvalidSnapshotError(`${path} is not a regular file`)
     }
   }
   if (!(await lstat(folder)).isDirectory()) throw new InvalidSnapshotError(`${folder} is not a folder`)
   await walk(folder, '')
-  const sorted = Object.keys(files).sort()
-  const listing = sorted.map(path => `${files[path]}  ${path}\n`).join('')
-  return { localHash: sha256(listing), files: Object.fromEntries(sorted.map(path => [path, files[path] as string])) }
+  const sorted = [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const listing = sorted.map(([path, digest]) => `${digest}  ${path}\n`).join('')
+  return { localHash: sha256(listing), files: Object.fromEntries(sorted) }
 }

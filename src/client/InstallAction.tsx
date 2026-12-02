@@ -5,7 +5,7 @@
  * control sends after the user confirms.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { InstallConfirmation, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
+import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import type { SkillManagerKey } from './locales.ts'
 
@@ -24,7 +24,7 @@ type State =
   | { readonly status: 'idle' }
   | { readonly status: 'installing' }
   | { readonly status: 'confirm'; readonly confirmation: InstallConfirmation }
-  | { readonly status: 'failed'; readonly error: RpcError; readonly overwrite: OverwriteIntent | undefined }
+  | { readonly status: 'failed'; readonly error: RpcError; readonly request: InstallRequest }
 
 /** Pick the message for a failed install. */
 function failureText(t: InstallActionProps['t'], error: RpcError): string {
@@ -47,49 +47,54 @@ function confirmationText(t: InstallActionProps['t'], name: string, confirmation
     : t('confirmConflictUnmanaged', { name, folder })
 }
 
+/** The Managed owner a Conflict confirmation names, which the Host checks is still the owner. */
+const confirmedOwner = (confirmation: InstallConfirmation): string | undefined =>
+  confirmation.reason === 'conflict' && confirmation.owner.kind === 'managed' ? confirmation.owner.id : undefined
+
 /**
  * Render the install control for one result.
  * @param props - translator, Host API, the result and whether it is Managed.
  * @returns the control; nothing for a result that is not Installable.
  */
-export function InstallAction({ t, api, result, managed: recorded, onInstalled }: InstallActionProps): ReactNode {
+export function InstallAction({ t, api, result, managed, onInstalled }: InstallActionProps): ReactNode {
   const [state, setState] = useState<State>({ status: 'idle' })
-  // Marked at once on success, before the page's Managed list catches up.
-  const [installedHere, setInstalledHere] = useState(false)
-  const managed = recorded || installedHere
   // Only the latest install call may settle the control; unmounting drops all.
   const current = useRef<symbol>(undefined)
   useEffect(() => () => { current.current = undefined }, [])
 
-  const install = useCallback((overwrite?: OverwriteIntent): void => {
+  const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
     const token = Symbol(result.id)
     current.current = token
     setState({ status: 'installing' })
     const settle = (next: State): void => {
       if (current.current === token) setState(next)
     }
-    api.call('install', overwrite === undefined ? { id: result.id } : { id: result.id, overwrite }).then(
+    const request: InstallRequest = overwrite === undefined ? { id: result.id }
+      : owner === undefined ? { id: result.id, overwrite } : { id: result.id, overwrite, owner }
+    api.call('install', request).then(
       (reply) => {
-        if (!reply.ok) settle({ status: 'failed', error: reply.error, overwrite })
+        if (!reply.ok) settle({ status: 'failed', error: reply.error, request })
         else if (reply.value.status === 'confirm') settle({ status: 'confirm', confirmation: reply.value })
         else {
-          if (current.current !== token) return
-          setState({ status: 'idle' })
-          setInstalledHere(true)
+          // The page learns about every committed install, even from a row that has gone since.
           onInstalled(reply.value.skill)
+          settle({ status: 'idle' })
         }
       },
       (error: unknown) => settle({
         status: 'failed',
         error: { code: 'skill-manager/internal', message: error instanceof Error ? error.message : String(error) },
-        overwrite,
+        request,
       }),
     )
   }, [api, result.id, onInstalled])
 
-  if (!result.installable) return null
-
   const button = { padding: '2px 10px', font: 'inherit', fontSize: 12 }
+  // Other Sources have no download on skills.sh (ADR-0001): show why instead of a working button.
+  if (!result.installable) {
+    return <button type="button" style={button} disabled title={t('notInstallable')}>{t('install')}</button>
+  }
+
   const muted = { opacity: 0.7, fontSize: 12 }
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
@@ -100,18 +105,26 @@ export function InstallAction({ t, api, result, managed: recorded, onInstalled }
           : <button type="button" style={button} disabled={state.status === 'confirm'} onClick={() => install()}>{managed ? t('reinstall') : t('install')}</button>}
       </span>
       {state.status === 'confirm' && (
-        <div role="alertdialog" aria-label={t('confirmTitle')} style={{ maxWidth: 360, padding: 8, fontSize: 12, border: '1px solid color-mix(in srgb, currentColor 25%, transparent)', borderRadius: 6 }}>
+        <div
+          role="alertdialog"
+          aria-label={t('confirmTitle')}
+          onKeyDown={(event) => { if (event.key === 'Escape') setState({ status: 'idle' }) }}
+          style={{ maxWidth: 360, padding: 8, fontSize: 12, border: '1px solid color-mix(in srgb, currentColor 25%, transparent)', borderRadius: 6 }}>
           <p style={{ margin: '0 0 6px' }}>{confirmationText(t, result.name, state.confirmation)}</p>
           <span style={{ display: 'inline-flex', gap: 6 }}>
-            <button type="button" style={button} onClick={() => install(state.confirmation.reason)}>{t('confirmOverwrite')}</button>
-            <button type="button" style={button} onClick={() => setState({ status: 'idle' })}>{t('cancel')}</button>
+            <button type="button" style={button} onClick={() => install(state.confirmation.reason, confirmedOwner(state.confirmation))}>{t('confirmOverwrite')}</button>
+            {/* Focus starts on the safe choice. */}
+            <button type="button" style={button} autoFocus onClick={() => setState({ status: 'idle' })}>{t('cancel')}</button>
           </span>
         </div>
       )}
       {state.status === 'failed' && (
         <div role="alert" style={{ maxWidth: 360, fontSize: 12 }}>
           {failureText(t, state.error)}{' '}
-          <button type="button" style={button} onClick={() => install(state.overwrite)}>{t('retry')}</button>
+          {/* A reserved folder name never becomes installable by retrying. */}
+          {state.error.code !== 'skill-manager/reserved-folder' && (
+            <button type="button" style={button} onClick={() => install(state.request.overwrite, state.request.owner)}>{t('retry')}</button>
+          )}
         </div>
       )}
     </span>

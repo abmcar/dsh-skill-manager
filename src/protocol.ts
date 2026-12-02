@@ -91,6 +91,7 @@ export function isSkillDescription(value: unknown): value is SkillDescription {
 export interface ManagedSkill {
   /** Skill ID, `owner/repo/slug`. */
   readonly id: string
+  /** Source, the GitHub `owner/repo`. */
   readonly source: string
   /** Folder name inside the DSH skill directory (the slug). */
   readonly folder: string
@@ -112,7 +113,24 @@ export interface ManagedSkill {
  * - `reinstall`: the folder holds the same Managed skill.
  * - `conflict`: the folder holds an unmanaged skill, or a Managed skill with another Skill ID.
  */
-export type OverwriteIntent = 'reinstall' | 'conflict'
+export const OVERWRITE_INTENTS = ['reinstall', 'conflict'] as const
+
+/** One of {@link OVERWRITE_INTENTS}. */
+export type OverwriteIntent = typeof OVERWRITE_INTENTS[number]
+
+/** Payload of an `install` call. */
+export interface InstallRequest {
+  /** An Installable Skill ID. */
+  readonly id: string
+  /** What the user confirmed may be overwritten; absent on a first attempt. */
+  readonly overwrite?: OverwriteIntent
+  /**
+   * With `conflict`: the Skill ID of the Managed owner named in the confirmation
+   * the user accepted; absent when it named an unmanaged folder. A different
+   * owner now means a new confirmation.
+   */
+  readonly owner?: string
+}
 
 /** Who currently owns a Conflict's folder. */
 export type ConflictOwner =
@@ -135,7 +153,8 @@ export interface ManagedList {
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
-const isRecord = (value: unknown): value is Record<string, unknown> => isObject(value) && !Array.isArray(value)
+/** Whether a value is a plain JSON object (not null, not an array). */
+export const isRecord = (value: unknown): value is Record<string, unknown> => isObject(value) && !Array.isArray(value)
 
 /**
  * Whether a value has the shape of a {@link ManagedSkill}.
@@ -175,7 +194,7 @@ export interface RpcMethods {
   info: { readonly request: undefined; readonly response: SkillManagerInfo }
   search: { readonly request: { readonly query: string }; readonly response: SearchResponse }
   describe: { readonly request: { readonly id: string }; readonly response: SkillDescription }
-  install: { readonly request: { readonly id: string; readonly overwrite?: OverwriteIntent }; readonly response: InstallResult }
+  install: { readonly request: InstallRequest; readonly response: InstallResult }
   managed: { readonly request: undefined; readonly response: ManagedList }
 }
 
@@ -218,6 +237,7 @@ export type RpcErrorCode =
   | 'skill-manager/internal'
   | 'skill-manager/cancelled'
   | 'skill-manager/reserved-folder'
+  | 'skill-manager/rollback-failed'
   | 'skill-manager/invalid-snapshot'
   | 'skill-manager/manifest'
   | 'skills-sh/network'

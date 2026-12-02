@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InstallAction } from '../../src/client/InstallAction.tsx'
 import { en, type SkillManagerKey } from '../../src/client/locales.ts'
@@ -39,9 +40,15 @@ function fakeApi(...replies: Reply[]) {
 
 const installed: RpcResult<InstallResult> = { ok: true, value: { status: 'installed', skill } }
 
+/** Stands in for the page: it marks the row Managed once told about an install. */
+function Harness({ api, initiallyManaged, onInstalled }: { api: SkillManagerApi; initiallyManaged: boolean; onInstalled: (skill: ManagedSkill) => void }) {
+  const [managed, setManaged] = useState(initiallyManaged)
+  return <InstallAction t={t} api={api} result={result} managed={managed} onInstalled={(record) => { setManaged(true); onInstalled(record) }} />
+}
+
 function renderAction(api: SkillManagerApi, managed = false, onInstalled = vi.fn<(skill: ManagedSkill) => void>()) {
-  render(<InstallAction t={t} api={api} result={result} managed={managed} onInstalled={onInstalled} />)
-  return onInstalled
+  const view = render(<Harness api={api} initiallyManaged={managed} onInstalled={onInstalled} />)
+  return Object.assign(onInstalled, { unmount: view.unmount })
 }
 
 describe('InstallAction', () => {
@@ -92,22 +99,21 @@ describe('InstallAction', () => {
   })
 
   it.each([
-    ['an unmanaged folder', { kind: 'unmanaged' as const }, 'Skill Manager did not install'],
-    ['another Managed skill', { kind: 'managed' as const, id: 'someone/else/pdf' }, 'someone/else/pdf'],
-  ])('explains a Conflict with %s and confirms with the conflict intent', async (_, owner, text) => {
+    ['an unmanaged folder', { kind: 'unmanaged' as const }, 'Skill Manager did not install', { id: result.id, overwrite: 'conflict' }],
+    ['another Managed skill', { kind: 'managed' as const, id: 'someone/else/pdf' }, 'someone/else/pdf', { id: result.id, overwrite: 'conflict', owner: 'someone/else/pdf' }],
+  ])('explains a Conflict with %s and confirms with the conflict intent', async (_, owner, text, confirmed) => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner } }, installed)
     renderAction(api)
     fireEvent.click(screen.getByRole('button', { name: 'Install' }))
     expect((await screen.findByRole('alertdialog')).textContent).toContain(text)
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
     expect(await screen.findByText('Installed')).toBeTruthy()
-    expect(payloads).toEqual([{ id: result.id }, { id: result.id, overwrite: 'conflict' }])
+    expect(payloads).toEqual([{ id: result.id }, confirmed])
   })
 
   it.each([
     ['skills-sh/not-found', 'skills.sh no longer serves this skill (Source gone).'],
     ['skill-manager/invalid-snapshot', 'skills.sh sent files that cannot be installed safely: why'],
-    ['skill-manager/reserved-folder', 'The folder name is reserved in the DSH skill directory, so this skill cannot be installed.'],
     ['skills-sh/network', en.errorNetwork],
     ['skill-manager/internal', 'Install failed: why'],
   ] as const)('shows %s in place with a retry', async (code, text) => {
@@ -120,6 +126,16 @@ describe('InstallAction', () => {
     expect(payloads).toHaveLength(2)
   })
 
+  it('tells the page about an install that finishes after the row has gone', async () => {
+    let finish: (value: RpcResult<InstallResult>) => void = () => {}
+    const { api } = fakeApi(new Promise(resolve => { finish = resolve }))
+    const onInstalled = renderAction(api)
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
+    onInstalled.unmount()
+    finish(installed)
+    await vi.waitFor(() => expect(onInstalled).toHaveBeenCalledWith(skill))
+  })
+
   it('shows a transport failure in place', async () => {
     const { api } = fakeApi(new Error('HTTP 403'))
     renderAction(api)
@@ -127,9 +143,32 @@ describe('InstallAction', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('HTTP 403')
   })
 
-  it('offers nothing for a result that is not Installable', () => {
-    const { api } = fakeApi()
+  it('disables Install with a reason for a result that is not Installable', () => {
+    const { api, payloads } = fakeApi()
     render(<InstallAction t={t} api={api} result={{ ...result, id: 'mintlify.com/x', source: 'mintlify.com', installable: false }} managed={false} onInstalled={vi.fn<(skill: ManagedSkill) => void>()} />)
-    expect(screen.queryByRole('button')).toBeNull()
+    const button = screen.getByRole('button', { name: 'Install' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.title).toBe(en.notInstallable)
+    fireEvent.click(button)
+    expect(payloads).toEqual([])
+  })
+
+  it('focuses Cancel in a confirmation, and Escape cancels it', async () => {
+    const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'reinstall', folder: 'pdf' } })
+    renderAction(api, true)
+    fireEvent.click(screen.getByRole('button', { name: 'Reinstall' }))
+    await screen.findByRole('alertdialog')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(payloads).toHaveLength(1)
+  })
+
+  it('offers no retry for a reserved folder name', async () => {
+    const { api } = fakeApi({ ok: false, error: { code: 'skill-manager/reserved-folder', message: 'reserved' } })
+    renderAction(api)
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 })

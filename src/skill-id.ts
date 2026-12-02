@@ -43,6 +43,17 @@ export function isInstallableSkillId(id: string): boolean {
 }
 
 /**
+ * Split an Installable Skill ID into its Source and slug.
+ * @param id - untrusted Skill ID.
+ * @returns the parts, or undefined when the ID is not Installable.
+ */
+export function parseSkillId(id: string): { readonly source: string; readonly slug: string } | undefined {
+  if (!isInstallableSkillId(id)) return undefined
+  const index = id.lastIndexOf('/')
+  return { source: id.slice(0, index), slug: id.slice(index + 1) }
+}
+
+/**
  * Build a skill's skills.sh page URL from its Skill ID (never from the display name).
  * @param id - Skill ID.
  * @returns the page URL, with each segment percent-encoded.
