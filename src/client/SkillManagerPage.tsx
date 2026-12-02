@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { SkillManagerInfo } from '../protocol.ts'
 import type { SkillManagerKey } from './locales.ts'
 import type { SkillManagerApi } from './api-client.ts'
+import { SkillSearch } from './SkillSearch.tsx'
 
 /** Props the page needs; the Settings slot supplies `t`, the registration supplies `api`. */
 export interface SkillManagerPageProps {
@@ -15,7 +16,7 @@ type Outcome =
   | { readonly status: 'failed'; readonly message: string }
 
 /**
- * Render the page: for now, the DSH skill directory read from the Host.
+ * Render the page: skills.sh search, and the DSH skill directory read from the Host.
  * @param props - translator and Host API.
  * @returns the page content.
  */
@@ -57,6 +58,7 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
           <button type="button" onClick={retry}>{t('retry')}</button>
         </div>
       )}
+      <SkillSearch t={t} api={api} />
     </section>
   )
 }

@@ -5,14 +5,16 @@
  * {@link SkillManager}. No business logic lives here.
  */
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
-import { ROUTE_PATH, isJsonMediaType, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, ROUTE_PATH, isJsonMediaType, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
+import { isInstallableSkillId } from './skill-id.ts'
 import type { SkillManager } from './skill-manager.ts'
+import { SkillsShError } from './skills-sh/client.ts'
 
 /** A method's payload validator and its dispatch onto the Skill Manager. */
 interface MethodEntry<M extends RpcMethod> {
   /** @returns the payload, or an error message when the payload is invalid. */
   readonly parse: (payload: unknown) => { readonly ok: true; readonly value: RpcMethods[M]['request'] } | { readonly ok: false; readonly message: string }
-  readonly run: (manager: SkillManager, payload: RpcMethods[M]['request']) =>
+  readonly run: (manager: SkillManager, payload: RpcMethods[M]['request'], signal: AbortSignal) =>
     Promise<RpcMethods[M]['response']> | RpcMethods[M]['response']
 }
 
@@ -20,8 +22,38 @@ const noPayload = (payload: unknown) => payload === undefined || payload === nul
   ? { ok: true as const, value: undefined }
   : { ok: false as const, message: 'this method takes no payload' }
 
+type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+
+/** Read one string field of an object payload. */
+function stringField(payload: unknown, field: string): Parsed<string> {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    return { ok: false, message: `payload must be an object with a string ${field}` }
+  }
+  const value = (payload as Record<string, unknown>)[field]
+  return typeof value === 'string' ? { ok: true, value } : { ok: false, message: `${field} must be a string` }
+}
+
+function parseSearch(payload: unknown): Parsed<{ readonly query: string }> {
+  const query = stringField(payload, 'query')
+  if (!query.ok) return query
+  const { length } = query.value.trim()
+  return length >= MIN_QUERY_LENGTH && length <= MAX_QUERY_LENGTH
+    ? { ok: true, value: { query: query.value } }
+    : { ok: false, message: `query must be ${MIN_QUERY_LENGTH} to ${MAX_QUERY_LENGTH} characters` }
+}
+
+function parseDescribe(payload: unknown): Parsed<{ readonly id: string }> {
+  const id = stringField(payload, 'id')
+  if (!id.ok) return id
+  return isInstallableSkillId(id.value)
+    ? { ok: true, value: { id: id.value } }
+    : { ok: false, message: 'id must be an installable owner/repo/slug Skill ID' }
+}
+
 const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   info: { parse: noPayload, run: manager => manager.info() },
+  search: { parse: parseSearch, run: (manager, { query }, signal) => manager.search(query, signal) },
+  describe: { parse: parseDescribe, run: (manager, { id }, signal) => manager.describe(id, signal) },
 }
 
 function isMethod(name: string): name is RpcMethod {
@@ -56,15 +88,18 @@ async function handle(manager: SkillManager, request: Request): Promise<Response
   if (!isMethod(method)) {
     return failure(400, 'skill-manager/unknown-method', `unknown method ${JSON.stringify(method)}`)
   }
-  const entry: MethodEntry<RpcMethod> = METHODS[method]
+  // Sound: the payload handed to `run` is the one this same entry's `parse` produced.
+  const entry = METHODS[method] as unknown as MethodEntry<RpcMethod>
   const parsed = entry.parse(payload)
   if (!parsed.ok) {
     return failure(400, 'skill-manager/bad-request', `invalid payload for ${method}: ${parsed.message}`)
   }
   try {
-    return reply(200, { ok: true, value: await entry.run(manager, parsed.value) })
+    return reply(200, { ok: true, value: await entry.run(manager, parsed.value, request.signal) })
   } catch (error: unknown) {
     if (request.signal.aborted) throw error
+    // skills.sh failures keep their typed kind, so the page can render each one.
+    if (error instanceof SkillsShError) return failure(502, `skills-sh/${error.kind}`, error.message)
     return failure(500, 'skill-manager/internal', error instanceof Error ? error.message : String(error))
   }
 }
