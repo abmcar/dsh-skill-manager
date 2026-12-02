@@ -47,7 +47,7 @@ export function SkillManagerPage({ t, api }: SkillManagerPageProps): ReactNode {
       {state.status === 'loading' && <p role="status">{t('loading')}</p>}
       {state.status === 'ready' && state.info.status === 'unsupported' && (
         <div role="alert">
-          <p style={{ margin: 0 }}>{t('unsupportedHomes')}</p>
+          <p style={{ margin: 0 }}>{t(state.info.reason === 'conflicting-dsh-homes' ? 'unsupportedHomes' : 'unresolvableHome')}</p>
           <ul style={{ margin: 0 }}>
             {state.info.skillDirs.map(dir => <li key={dir}><code>{dir}</code></li>)}
           </ul>

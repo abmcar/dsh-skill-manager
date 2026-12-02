@@ -22,9 +22,12 @@ export type SkillManagerInfo =
   }
   | {
     readonly status: 'unsupported'
-    /** Active skill providers scan different DSH homes, so no single DSH skill directory exists. */
-    readonly reason: 'conflicting-dsh-homes'
-    /** The distinct directories the providers scan, sorted. */
+    /**
+     * `conflicting-dsh-homes`: skill providers scan different DSH homes, so no single DSH skill directory exists.
+     * `unresolvable-dsh-home`: a provider's `dshHome` is an expression the plugin cannot evaluate.
+     */
+    readonly reason: 'conflicting-dsh-homes' | 'unresolvable-dsh-home'
+    /** The distinct directories the plugin could resolve, sorted. */
     readonly skillDirs: readonly string[]
   }
 
@@ -38,7 +41,7 @@ export function isSkillManagerInfo(value: unknown): value is SkillManagerInfo {
   const info = value as { status?: unknown; skillDir?: unknown; reason?: unknown; skillDirs?: unknown }
   if (info.status === 'ok') return typeof info.skillDir === 'string'
   return info.status === 'unsupported'
-    && info.reason === 'conflicting-dsh-homes'
+    && (info.reason === 'conflicting-dsh-homes' || info.reason === 'unresolvable-dsh-home')
     && Array.isArray(info.skillDirs)
     && info.skillDirs.every(dir => typeof dir === 'string')
 }
