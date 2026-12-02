@@ -198,11 +198,56 @@ export function isManagedList(value: unknown): value is ManagedList {
  */
 export type LocalState = 'unchanged' | 'modified' | 'missing' | 'unreadable'
 
+/**
+ * What the last update check found for a Managed skill:
+ * - `up-to-date`: skills.sh serves the Snapshot hash it was installed from.
+ * - `update-available`: skills.sh serves a different Snapshot hash.
+ * - `source-gone`: skills.sh no longer serves it (Source gone); the local copy stays.
+ */
+export type RemoteState = 'up-to-date' | 'update-available' | 'source-gone'
+
+/** A Managed skill's last update check result. */
+export interface RemoteStatus {
+  readonly state: RemoteState
+  /** ISO 8601 time of the check. */
+  readonly checkedAt: string
+}
+
 /** One row of the Installed list. */
 export interface ManagedSkillStatus {
   readonly skill: ManagedSkill
   readonly local: LocalState
+  /** Null until an install, update or check has seen this skill's Snapshot since the Host started. */
+  readonly remote: RemoteStatus | null
 }
+
+/** One skill a check could not look at; its last known state is kept. */
+export interface UpdateCheckFailure {
+  readonly id: string
+  readonly code: RpcErrorCode
+  readonly message: string
+}
+
+/** Result of a `checkUpdates` call. */
+export interface UpdateCheckResult {
+  readonly checkedAt: string
+  readonly failed: readonly UpdateCheckFailure[]
+  /** The Installed list after the check. */
+  readonly skills: readonly ManagedSkillStatus[]
+}
+
+/** Payload of an `update` call. Nothing changes without `confirmed`. */
+export interface UpdateRequest {
+  readonly id: string
+  readonly confirmed?: boolean
+  /** The user was warned the skill is Locally modified (or unreadable) and accepted losing the edits. */
+  readonly discardEdits?: boolean
+}
+
+/** Result of an `update` call. */
+export type UpdateResult =
+  | { readonly status: 'updated'; readonly skill: ManagedSkill }
+  | { readonly status: 'confirm'; readonly local: LocalState }
 
 /** Result of a `list` call: every Managed skill with its state, by Skill ID. */
 export interface ManagedSkillList {
@@ -233,8 +278,33 @@ const LOCAL_STATES: readonly unknown[] = ['unchanged', 'modified', 'missing', 'u
  * @param value - an untrusted `list` result value.
  */
 export function isManagedSkillList(value: unknown): value is ManagedSkillList {
-  return isRecord(value) && Array.isArray(value.skills)
-    && value.skills.every((entry: unknown) => isRecord(entry) && isManagedSkill(entry.skill) && LOCAL_STATES.includes(entry.local))
+  return isRecord(value) && Array.isArray(value.skills) && value.skills.every(isManagedSkillStatus)
+}
+
+const REMOTE_STATES: readonly unknown[] = ['up-to-date', 'update-available', 'source-gone'] satisfies readonly RemoteState[]
+
+function isManagedSkillStatus(entry: unknown): entry is ManagedSkillStatus {
+  if (!isRecord(entry) || !isManagedSkill(entry.skill) || !LOCAL_STATES.includes(entry.local)) return false
+  const { remote } = entry
+  return remote === null || (isRecord(remote) && REMOTE_STATES.includes(remote.state) && isText(remote.checkedAt))
+}
+
+/**
+ * Whether a value has the shape of an {@link UpdateCheckResult}.
+ * @param value - an untrusted `checkUpdates` result value.
+ */
+export function isUpdateCheckResult(value: unknown): value is UpdateCheckResult {
+  return isRecord(value) && isText(value.checkedAt) && Array.isArray(value.failed)
+    && value.failed.every((entry: unknown) => isRecord(entry) && isText(entry.id) && isText(entry.code) && typeof entry.message === 'string')
+    && Array.isArray(value.skills) && value.skills.every(isManagedSkillStatus)
+}
+
+/**
+ * Whether a value has the shape of an {@link UpdateResult}.
+ * @param value - an untrusted `update` result value.
+ */
+export function isUpdateResult(value: unknown): value is UpdateResult {
+  return isRecord(value) && ((value.status === 'updated' && isManagedSkill(value.skill)) || (value.status === 'confirm' && LOCAL_STATES.includes(value.local)))
 }
 
 /**
@@ -254,6 +324,8 @@ export interface RpcMethods {
   managed: { readonly request: undefined; readonly response: ManagedList }
   list: { readonly request: undefined; readonly response: ManagedSkillList }
   uninstall: { readonly request: UninstallRequest; readonly response: UninstallResult }
+  checkUpdates: { readonly request: undefined; readonly response: UpdateCheckResult }
+  update: { readonly request: UpdateRequest; readonly response: UpdateResult }
 }
 
 /** Name of one method. */

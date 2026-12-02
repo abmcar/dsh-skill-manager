@@ -5,7 +5,7 @@
  * in-progress and error state; other rows stay usable.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { LocalState, ManagedSkillStatus, RpcError, UninstallRequest } from '../protocol.ts'
+import type { LocalState, ManagedSkillStatus, RemoteState, RpcError, UninstallRequest, UpdateCheckFailure, UpdateRequest } from '../protocol.ts'
 import { skillPageUrl } from '../skill-id.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
@@ -35,6 +35,12 @@ const STATE_KEY: { readonly [S in LocalState]: SkillManagerKey } = {
   unreadable: 'stateUnreadable',
 }
 
+const REMOTE_KEY: { readonly [S in RemoteState]: SkillManagerKey } = {
+  'up-to-date': 'remoteUpToDate',
+  'update-available': 'remoteUpdateAvailable',
+  'source-gone': 'remoteSourceGone',
+}
+
 /** Format an ISO time in the viewer's locale. */
 export function formatTime(iso: string): string {
   const date = new Date(iso)
@@ -42,10 +48,16 @@ export function formatTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
+type Check =
+  | { readonly status: 'idle' }
+  | { readonly status: 'checking' }
+  | { readonly status: 'done'; readonly checkedAt: string; readonly failed: readonly UpdateCheckFailure[] }
+  | { readonly status: 'failed'; readonly message: string }
+
 type RowState =
   | { readonly status: 'idle' }
   | { readonly status: 'busy' }
-  | { readonly status: 'confirm'; readonly local: LocalState }
+  | { readonly status: 'confirm'; readonly action: 'uninstall' | 'update'; readonly local: LocalState }
   | { readonly status: 'failed'; readonly error: RpcError; readonly retry: () => void }
 
 function InstalledRow({ t, api, entry, onChanged }: {
@@ -76,7 +88,26 @@ function InstalledRow({ t, api, entry, onChanged }: {
         else if (reply.value.status === 'confirm' && request.recordOnly === true) {
           settle({ status: 'idle' })
           onChanged()
-        } else if (reply.value.status === 'confirm') settle({ status: 'confirm', local: reply.value.local })
+        } else if (reply.value.status === 'confirm') settle({ status: 'confirm', action: 'uninstall', local: reply.value.local })
+        else {
+          settle({ status: 'idle' })
+          onChanged()
+        }
+      },
+      (error: unknown) => settle({ status: 'failed', error: toError(error), retry }),
+    )
+  }
+
+  const update = (request: UpdateRequest): void => {
+    setState({ status: 'busy' })
+    const retry = (): void => { update(request) }
+    api.call('update', request).then(
+      (reply) => {
+        if (!reply.ok) {
+          settle({ status: 'failed', error: reply.error, retry })
+          // Source gone is now known on the Host; show it on the row.
+          if (reply.error.code === 'skills-sh/not-found') onChanged()
+        } else if (reply.value.status === 'confirm') settle({ status: 'confirm', action: 'update', local: reply.value.local })
         else {
           settle({ status: 'idle' })
           onChanged()
@@ -116,31 +147,55 @@ function InstalledRow({ t, api, entry, onChanged }: {
       </>
     )
   } else {
-    actions = <button type="button" style={ROW_BUTTON} disabled={state.status === 'confirm'} onClick={() => uninstall({ id: skill.id })}>{t('uninstall')}</button>
+    actions = (
+      <>
+        {entry.remote?.state === 'update-available' && (
+          <button type="button" style={ROW_BUTTON} disabled={state.status === 'confirm'} onClick={() => update({ id: skill.id })}>{t('update')}</button>
+        )}
+        <button type="button" style={ROW_BUTTON} disabled={state.status === 'confirm'} onClick={() => uninstall({ id: skill.id })}>{t('uninstall')}</button>
+      </>
+    )
   }
+  const warning = state.status === 'confirm' && state.local !== 'unchanged'
+    ? ` ${t(state.local === 'unreadable' ? 'unreadableWarning' : 'modifiedWarning')}`
+    : ''
 
   return (
     <li aria-label={skill.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <a href={skillPageUrl(skill.id)} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{skill.folder}</a>
         <span style={{ opacity: 0.7, fontSize: 12 }}>{skill.source}</span>
-        <span style={{ fontSize: 12, opacity: local === 'unchanged' ? 0.7 : 1, color: local === 'unchanged' ? 'inherit' : 'var(--color-warning, inherit)' }}>{t(STATE_KEY[local])}</span>
+        {/* Unmodified is the normal case; only deviations are labelled. */}
+        {local !== 'unchanged' && <span style={{ fontSize: 12, color: 'var(--color-warning, inherit)' }}>{t(STATE_KEY[local])}</span>}
+        {entry.remote !== null && (
+          <span style={{ fontSize: 12, opacity: entry.remote.state === 'up-to-date' ? 0.7 : 1 }}>{t(REMOTE_KEY[entry.remote.state])}</span>
+        )}
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installedAt', { time: formatTime(skill.installedAt) })}</span>
         <span style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
       </div>
-      {state.status === 'confirm' && (
+      {state.status === 'confirm' && state.action === 'uninstall' && (
         <ConfirmPanel
           title={t('uninstallTitle')}
-          message={`${t('confirmUninstallMessage', { name: skill.folder })}${state.local === 'unchanged' ? '' : ` ${t(state.local === 'unreadable' ? 'unreadableWarning' : 'modifiedWarning')}`}`}
+          message={`${t('confirmUninstallMessage', { name: skill.folder })}${warning}`}
           confirmLabel={t('confirmUninstall')}
           cancelLabel={t('cancel')}
           onConfirm={() => uninstall({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
       )}
+      {state.status === 'confirm' && state.action === 'update' && (
+        <ConfirmPanel
+          title={t('updateTitle')}
+          message={`${t('confirmUpdateMessage', { name: skill.folder })}${warning}`}
+          confirmLabel={t('confirmUpdate')}
+          cancelLabel={t('cancel')}
+          onConfirm={() => update({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
+          onCancel={() => setState({ status: 'idle' })}
+        />
+      )}
       {state.status === 'failed' && (
         <div role="alert" style={{ fontSize: 12 }}>
-          {t('actionFailed', { message: state.error.message })}{' '}
+          {state.error.code === 'skills-sh/not-found' ? t('sourceGone') : t('actionFailed', { message: state.error.message })}{' '}
           <button type="button" style={ROW_BUTTON} onClick={state.retry}>{t('retry')}</button>
         </div>
       )}
@@ -175,6 +230,23 @@ export function InstalledList({ t, api, onChanged }: InstalledListProps): ReactN
     return () => { loading.current?.abort() }
   }, [reload])
 
+  const [check, setCheck] = useState<Check>({ status: 'idle' })
+  const checkUpdates = useCallback(() => {
+    setCheck({ status: 'checking' })
+    api.call('checkUpdates', undefined).then(
+      (reply) => {
+        if (!reply.ok) {
+          setCheck({ status: 'failed', message: reply.error.message })
+          return
+        }
+        setCheck({ status: 'done', checkedAt: reply.value.checkedAt, failed: reply.value.failed })
+        // A fresh load, under the list's own ordering guard, so it never undoes a newer change.
+        reload()
+      },
+      (error: unknown) => setCheck({ status: 'failed', message: toError(error).message }),
+    )
+  }, [api, reload])
+
   const changed = useCallback(() => {
     reload()
     onChanged()
@@ -182,6 +254,27 @@ export function InstalledList({ t, api, onChanged }: InstalledListProps): ReactN
 
   return (
     <section aria-label={t('installedTitle')} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="button" style={ROW_BUTTON} disabled={check.status === 'checking'} aria-busy={check.status === 'checking'} onClick={checkUpdates}>
+          {check.status === 'checking' ? t('checking') : t('checkUpdates')}
+        </button>
+        {check.status === 'done' && <span style={{ fontSize: 12, opacity: 0.7 }}>{t('lastChecked', { time: formatTime(check.checkedAt) })}</span>}
+      </div>
+      {check.status === 'failed' && (
+        <div role="alert" style={{ fontSize: 12 }}>
+          {t('checkFailed', { message: check.message })}{' '}
+          <button type="button" style={ROW_BUTTON} onClick={checkUpdates}>{t('retry')}</button>
+        </div>
+      )}
+      {check.status === 'done' && check.failed.length > 0 && (
+        <div role="alert" style={{ fontSize: 12 }}>
+          {t('checkPartlyFailed', { count: check.failed.length })}{' '}
+          <button type="button" style={ROW_BUTTON} onClick={checkUpdates}>{t('retry')}</button>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+            {check.failed.map(entry => <li key={entry.id}>{entry.id}: {entry.message}</li>)}
+          </ul>
+        </div>
+      )}
       {load.status === 'loading' && <p role="status" style={{ margin: 0 }}>{t('loading')}</p>}
       {load.status === 'failed' && (
         <div role="alert">

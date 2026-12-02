@@ -5,7 +5,7 @@
  * {@link SkillManager}. No business logic lives here.
  */
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
-import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, OVERWRITE_INTENTS, ROUTE_PATH, isJsonMediaType, type InstallRequest, type OverwriteIntent, type UninstallRequest, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, OVERWRITE_INTENTS, ROUTE_PATH, isJsonMediaType, type InstallRequest, type OverwriteIntent, type UninstallRequest, type UpdateRequest, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
 import { isInstallableSkillId } from './skill-id.ts'
 import { ManifestError } from './manifest.ts'
 import { SkillManagerError, type SkillManager } from './skill-manager.ts'
@@ -83,6 +83,13 @@ function parseUninstall(payload: unknown): Parsed<UninstallRequest> {
   }
 }
 
+function parseUpdate(payload: unknown): Parsed<UpdateRequest> {
+  const parsed = parseUninstall(payload)
+  if (!parsed.ok) return parsed
+  if (parsed.value.recordOnly !== undefined) return { ok: false, message: 'recordOnly is not an update option' }
+  return parsed
+}
+
 const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   info: { parse: noPayload, run: manager => manager.info() },
   search: { parse: parseSearch, run: (manager, { query }, signal) => manager.search(query, signal) },
@@ -91,6 +98,8 @@ const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   managed: { parse: noPayload, run: manager => manager.managed() },
   list: { parse: noPayload, run: manager => manager.list() },
   uninstall: { parse: parseUninstall, run: (manager, request) => manager.uninstall(request) },
+  checkUpdates: { parse: noPayload, run: (manager, _, signal) => manager.checkUpdates(signal) },
+  update: { parse: parseUpdate, run: (manager, request, signal) => manager.update(request, signal) },
 }
 
 /** HTTP status for each Skill Manager refusal. */
