@@ -23,6 +23,8 @@ export type SkillManagerKey =
   | 'installs'
   | 'descriptionLoading'
   | 'descriptionUnavailable'
+  | 'descriptionFailed'
+  | 'loadDescription'
   | 'notInstallable'
 
 export const en: Record<SkillManagerKey, string> = {
@@ -47,6 +49,8 @@ export const en: Record<SkillManagerKey, string> = {
   installs: '{count} installs',
   descriptionLoading: 'Loading description…',
   descriptionUnavailable: 'No description available.',
+  descriptionFailed: 'Could not load the description.',
+  loadDescription: 'Show description',
   notInstallable: 'Not installable via skills.sh (not a GitHub source).',
 }
 
@@ -72,5 +76,7 @@ export const zh: Record<SkillManagerKey, string> = {
   installs: '{count} 次安装',
   descriptionLoading: '正在加载简介…',
   descriptionUnavailable: '暂无简介。',
+  descriptionFailed: '简介加载失败。',
+  loadDescription: '显示简介',
   notInstallable: '无法通过 skills.sh 安装（不是 GitHub 来源）。',
 }

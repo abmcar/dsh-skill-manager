@@ -150,6 +150,41 @@ describe('skills.sh network client: rate limiting', () => {
   })
 })
 
+describe('skills.sh network client: 503 and body size', () => {
+  it('honours Retry-After on a 503', async () => {
+    const fake = fakeSkillsSh(json({}, 503, { 'retry-after': '5' }), json({ ok: 1 }))
+    const client = createSkillsShClient(fake.options({ baseDelayMs: 100 }))
+    await client.getJson('/api/x')
+    expect(fake.sleeps).toEqual([5000])
+  })
+
+  it('maps a body larger than the limit to bad-response without retrying', async () => {
+    const fake = fakeSkillsSh(text('x'.repeat(2048)))
+    const client = createSkillsShClient(fake.options({ maxBodyBytes: 1024 }))
+    expect((await failure(client.getText('/a'))).kind).toBe('bad-response')
+    expect(fake.urls).toHaveLength(1)
+  })
+
+  it('refuses a declared length over the limit before reading', async () => {
+    const fake = fakeSkillsSh(text('small', 200, { 'content-length': '999999' }))
+    const client = createSkillsShClient(fake.options({ maxBodyBytes: 1024 }))
+    expect((await failure(client.getText('/a'))).kind).toBe('bad-response')
+  })
+
+  it('decodes multi-byte text split across chunks', async () => {
+    const bytes = new TextEncoder().encode('技能')
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 2))
+        controller.enqueue(bytes.slice(2))
+        controller.close()
+      },
+    })
+    const fake = fakeSkillsSh(new Response(stream))
+    expect(await createSkillsShClient(fake.options()).getText('/a')).toBe('技能')
+  })
+})
+
 describe('skills.sh network client: typed outcomes', () => {
   it('maps a 404 to not-found without retrying', async () => {
     const fake = fakeSkillsSh(json({ error: 'not_found' }, 404))

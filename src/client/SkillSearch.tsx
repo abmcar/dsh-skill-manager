@@ -19,7 +19,7 @@ export interface SkillSearchProps {
   readonly debounceMs?: number
 }
 
-/** Descriptions requested per result list (interim cap until #5 limits them to visible rows). */
+/** Descriptions loaded on their own per result list; other rows load on request (interim until #5 loads visible rows). */
 const DESCRIBE_LIMIT = 20
 
 /** Concurrent description requests. */
@@ -37,11 +37,13 @@ type SearchState =
   | Outcome
 
 type DescriptionState =
+  | { readonly status: 'loading'; readonly token: symbol }
   | { readonly status: 'ready'; readonly value: SkillDescription }
   | { readonly status: 'failed' }
 
+/** A thrown call never reached skills.sh's typed outcomes: DSH refused it, or the Host answered badly. */
 const toError = (error: unknown): RpcError => ({
-  code: 'skills-sh/network',
+  code: 'skill-manager/internal',
   message: error instanceof Error ? error.message : String(error),
 })
 
@@ -58,66 +60,126 @@ function failureText(t: SkillSearchProps['t'], error: RpcError): string {
   }
 }
 
-const formatCount = (count: number): string => new Intl.NumberFormat().format(count)
+/** Format an install count in the viewer's locale. */
+export const formatCount = (count: number): string => new Intl.NumberFormat().format(count)
+
+/** Run at most `limit` tasks at once; the rest wait in order. */
+function createLimiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0
+  const waiting: Array<() => void> = []
+  return async <T,>(task: () => Promise<T>): Promise<T> => {
+    if (active >= limit) await new Promise<void>(resolve => waiting.push(resolve))
+    active++
+    try {
+      return await task()
+    } finally {
+      active--
+      waiting.shift()?.()
+    }
+  }
+}
+
+/** Ask the Host for one description. */
+async function requestDescription(api: SkillManagerApi, id: string, signal: AbortSignal): Promise<DescriptionState> {
+  try {
+    const reply = await api.call('describe', { id }, signal)
+    return reply.ok ? { status: 'ready', value: reply.value } : { status: 'failed' }
+  } catch {
+    return { status: 'failed' }
+  }
+}
 
 /**
- * Fetch descriptions for the first installable results, a few at a time.
- * Results already described (or failed) during this page's life are not asked again.
- * @returns the description state of every Skill ID asked so far.
+ * Descriptions for the results: the first installable ones load on their own,
+ * the others (and failed ones) when their row asks. At most 4 requests run at once.
+ * A loaded description is kept for the page's life; a failure is retried by the
+ * next search that shows the row, or by the row's retry button.
+ * @returns each Skill ID's state, and a loader for one row.
  */
-function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[]): ReadonlyMap<string, DescriptionState> {
+function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[]): {
+  readonly descriptions: ReadonlyMap<string, DescriptionState>
+  readonly load: (id: string) => void
+} {
   const [descriptions, setDescriptions] = useState<ReadonlyMap<string, DescriptionState>>(new Map())
-  // What has been asked already, read by the fetch effect below (refs are written in effects only).
+  const [limiter] = useState(() => createLimiter(DESCRIBE_CONCURRENCY))
+  // Refs are read in effects and handlers only.
   const known = useRef(descriptions)
   useEffect(() => { known.current = descriptions }, [descriptions])
+  const mounted = useRef<AbortController>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    mounted.current = controller
+    return () => { controller.abort() }
+  }, [])
+
+  const fetchOne = useCallback((id: string, signal: AbortSignal): void => {
+    const token = Symbol(id)
+    setDescriptions(previous => new Map(previous).set(id, { status: 'loading', token }))
+    void limiter(() => signal.aborted ? Promise.resolve(undefined) : requestDescription(api, id, signal)).then((state) => {
+      setDescriptions((previous) => {
+        const current = previous.get(id)
+        // A newer request for the same row owns it now.
+        if (current?.status !== 'loading' || current.token !== token) return previous
+        const next = new Map(previous)
+        if (state === undefined || signal.aborted) next.delete(id)
+        else next.set(id, state)
+        return next
+      })
+    })
+  }, [api, limiter])
 
   useEffect(() => {
     const controller = new AbortController()
-    const queue = results
-      .filter(result => result.installable && !known.current.has(result.id))
-      .slice(0, DESCRIBE_LIMIT)
-      .map(result => result.id)
-    const settle = (id: string, state: DescriptionState): void => {
-      if (controller.signal.aborted) return
-      setDescriptions(previous => new Map(previous).set(id, state))
+    for (const result of results.filter(entry => entry.installable).slice(0, DESCRIBE_LIMIT)) {
+      const status = known.current.get(result.id)?.status
+      if (status !== 'ready' && status !== 'loading') fetchOne(result.id, controller.signal)
     }
-    const worker = async (): Promise<void> => {
-      for (let id = queue.shift(); id !== undefined && !controller.signal.aborted; id = queue.shift()) {
-        try {
-          const reply = await api.call('describe', { id }, controller.signal)
-          settle(id, reply.ok ? { status: 'ready', value: reply.value } : { status: 'failed' })
-        } catch {
-          settle(id, { status: 'failed' })
-        }
-      }
-    }
-    for (let index = 0; index < DESCRIBE_CONCURRENCY; index++) void worker()
     return () => { controller.abort() }
-  }, [api, results])
+  }, [results, fetchOne])
 
-  return descriptions
+  const load = useCallback((id: string): void => {
+    const signal = mounted.current?.signal
+    if (signal !== undefined && !signal.aborted) fetchOne(id, signal)
+  }, [fetchOne])
+
+  return { descriptions, load }
 }
 
-function ResultRow({ t, result, description }: {
+function ResultRow({ t, result, description, load }: {
   readonly t: SkillSearchProps['t']
   readonly result: SearchResult
   readonly description: DescriptionState | undefined
+  readonly load: (id: string) => void
 }): ReactNode {
   const installs = description?.status === 'ready' ? description.value.installs ?? result.installs : result.installs
-  let detail: ReactNode = null
+  const muted = { opacity: 0.6 }
+  const linkButton = { padding: 0, border: 'none', background: 'none', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }
+  let detail: ReactNode
   if (!result.installable) {
-    detail = <span style={{ opacity: 0.7 }}>{t('notInstallable')}</span>
+    detail = <span style={muted}>{t('notInstallable')}</span>
   } else if (description === undefined) {
-    detail = <span style={{ opacity: 0.5 }}>{t('descriptionLoading')}</span>
-  } else if (description.status === 'failed' || description.value.description === null) {
-    detail = <span style={{ opacity: 0.5 }}>{t('descriptionUnavailable')}</span>
+    detail = <button type="button" style={linkButton} onClick={() => load(result.id)}>{t('loadDescription')}</button>
+  } else if (description.status === 'loading') {
+    detail = <span style={muted}>{t('descriptionLoading')}</span>
+  } else if (description.status === 'failed') {
+    detail = (
+      <span style={muted}>
+        {t('descriptionFailed')}{' '}
+        <button type="button" style={linkButton} onClick={() => load(result.id)}>{t('retry')}</button>
+      </span>
+    )
+  } else if (description.value.description === null) {
+    detail = <span style={muted}>{t('descriptionUnavailable')}</span>
   } else {
     detail = <span>{description.value.description}</span>
   }
   return (
     <li style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 0', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <a href={result.pageUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{result.name}</a>
+        {/* Only Installable skills have a skills.sh page (ADR-0001). */}
+        {result.installable
+          ? <a href={result.pageUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{result.name}</a>
+          : <span style={{ fontWeight: 600 }}>{result.name}</span>}
         <span style={{ opacity: 0.7, fontSize: 12 }}>{result.source}</span>
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installs', { count: formatCount(installs) })}</span>
       </div>
@@ -165,7 +227,7 @@ export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): Rea
   else state = settled?.key === key ? settled.outcome : { status: 'loading' }
 
   const results = state.status === 'ready' ? state.response.results : EMPTY
-  const descriptions = useDescriptions(api, results)
+  const { descriptions, load } = useDescriptions(api, results)
 
   return (
     <section aria-labelledby="skill-search-title" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -193,7 +255,7 @@ export function SkillSearch({ t, api, debounceMs = 250 }: SkillSearchProps): Rea
       {state.status === 'ready' && state.response.results.length > 0 && (
         <ul aria-label={t('resultsLabel')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {state.response.results.map(result => (
-            <ResultRow key={result.id} t={t} result={result} description={descriptions.get(result.id)} />
+            <ResultRow key={result.id} t={t} result={result} description={descriptions.get(result.id)} load={load} />
           ))}
         </ul>
       )}

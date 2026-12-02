@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { en, type SkillManagerKey } from '../../src/client/locales.ts'
 import type { SkillManagerApi } from '../../src/client/api-client.ts'
-import { SkillSearch } from '../../src/client/SkillSearch.tsx'
+import { SkillSearch, formatCount } from '../../src/client/SkillSearch.tsx'
 import type { RpcResult, SearchResponse, SearchResult, SkillDescription } from '../../src/protocol.ts'
 
 afterEach(cleanup)
@@ -108,11 +108,13 @@ describe('SkillSearch states', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(en.errorRateLimited)
   })
 
-  it('treats a thrown transport error as a network failure', async () => {
-    const { api } = fakeApi({ search: () => Promise.reject(new Error('HTTP 502')) })
+  it('shows a Host or DSH failure as is, not as a skills.sh outage', async () => {
+    const { api } = fakeApi({ search: () => Promise.reject(new Error('Skill Manager request failed: HTTP 403')) })
     render(<SkillSearch t={t} api={api} debounceMs={0} />)
     type('react')
-    expect((await screen.findByRole('alert')).textContent).toContain(en.errorNetwork)
+    const text = (await screen.findByRole('alert')).textContent
+    expect(text).toContain('HTTP 403')
+    expect(text).not.toContain(en.errorNetwork)
   })
 })
 
@@ -131,12 +133,12 @@ describe('SkillSearch results', () => {
     expect(link.getAttribute('href')).toBe('https://skills.sh/vercel-labs/agent-skills/react-best')
     const row = link.closest('li')!
     expect(row.textContent).toContain('vercel-labs/agent-skills')
-    expect(row.textContent).toContain(t('installs', { count: '1,200' }))
+    expect(row.textContent).toContain(t('installs', { count: formatCount(1200) }))
     // The list is shown before the description arrives.
     expect(row.textContent).toContain(en.descriptionLoading)
     finishDescribe()
     expect(await within(row).findByText('Guidelines for React')).toBeTruthy()
-    expect(row.textContent).toContain(t('installs', { count: '953,561' }))
+    expect(row.textContent).toContain(t('installs', { count: formatCount(953561) }))
   })
 
   it('marks results that are not installable and never describes them', async () => {
@@ -145,20 +147,71 @@ describe('SkillSearch results', () => {
     })
     render(<SkillSearch t={t} api={api} debounceMs={0} />)
     type('mint')
-    const row = (await screen.findByRole('link', { name: 'mintlify' })).closest('li')!
+    const row = (await screen.findByText('mintlify')).closest('li')!
     expect(row.textContent).toContain(en.notInstallable)
+    // No skills.sh page exists for it, so the name is not a link.
+    expect(within(row).queryByRole('link')).toBeNull()
     expect(calls.map(call => call.method)).toEqual(['search'])
   })
 
-  it('shows a description failure in place without hiding the row', async () => {
+  it('shows a description failure in place, with a retry that recovers', async () => {
+    let fail = true
     const { api } = fakeApi({
       search: ({ query }) => ok({ query, results: [result('a/b/c')] }),
-      describe: () => Promise.resolve({ ok: false, error: { code: 'skills-sh/not-found', message: 'gone' } }),
+      describe: ({ id }) => fail
+        ? Promise.resolve({ ok: false, error: { code: 'skills-sh/rate-limited', message: 'slow' } })
+        : ok({ id, description: 'Does C', installs: null, publisher: null }),
+    })
+    render(<SkillSearch t={t} api={api} debounceMs={0} />)
+    type('cc')
+    const row = (await screen.findByRole('link', { name: 'c' })).closest('li')!
+    await within(row).findByText(en.descriptionFailed, { exact: false })
+    fail = false
+    fireEvent.click(within(row).getByRole('button', { name: en.retry }))
+    expect(await within(row).findByText('Does C')).toBeTruthy()
+  })
+
+  it('asks again for a failed description when a later search shows the row', async () => {
+    let fail = true
+    const { api, calls } = fakeApi({
+      search: ({ query }) => ok({ query, results: [result('a/b/c')] }),
+      describe: ({ id }) => fail
+        ? Promise.reject(new Error('offline'))
+        : ok({ id, description: 'Does C', installs: null, publisher: null }),
+    })
+    render(<SkillSearch t={t} api={api} debounceMs={0} />)
+    type('cc')
+    await screen.findByText(en.descriptionFailed, { exact: false })
+    fail = false
+    type('ccc')
+    expect(await screen.findByText('Does C')).toBeTruthy()
+    expect(calls.filter(call => call.method === 'describe')).toHaveLength(2)
+  })
+
+  it('says when a skill page has no description', async () => {
+    const { api } = fakeApi({
+      search: ({ query }) => ok({ query, results: [result('a/b/c')] }),
+      describe: ({ id }) => ok({ id, description: null, installs: null, publisher: null }),
     })
     render(<SkillSearch t={t} api={api} debounceMs={0} />)
     type('cc')
     expect(await screen.findByText(en.descriptionUnavailable)).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'c' })).toBeTruthy()
+  })
+
+  it('loads descriptions past the first 20 only when their row asks', async () => {
+    const results = Array.from({ length: 25 }, (_, index) => result(`o/r/s${index}`))
+    const { api, calls } = fakeApi({
+      search: ({ query }) => ok({ query, results }),
+      describe: describedAs('About'),
+    })
+    render(<SkillSearch t={t} api={api} debounceMs={0} />)
+    type('ss')
+    await screen.findByText('About o/r/s19')
+    expect(calls.filter(call => call.method === 'describe')).toHaveLength(20)
+    const row = screen.getByRole('link', { name: 's24' }).closest('li')!
+    expect(row.textContent).not.toContain(en.descriptionLoading)
+    fireEvent.click(within(row).getByRole('button', { name: en.loadDescription }))
+    expect(await within(row).findByText('About o/r/s24')).toBeTruthy()
   })
 
   it('describes at most 4 skills at a time', async () => {

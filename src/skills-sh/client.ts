@@ -56,6 +56,8 @@ export interface SkillsShClientOptions {
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   /** Jitter source in [0, 1). */
   readonly random?: () => number
+  /** Largest response body read, in bytes. Default 2 MiB. */
+  readonly maxBodyBytes?: number
   /** Clock, for HTTP-date `Retry-After` values. */
   readonly now?: () => number
 }
@@ -121,6 +123,33 @@ function parseRetryAfter(header: string | null, now: number): number | undefined
   return Number.isNaN(date) ? undefined : Math.max(0, date - now)
 }
 
+/**
+ * Read a body as UTF-8 text, stopping at a byte limit.
+ * @returns the text, or undefined when the body is larger than the limit (the stream is cancelled).
+ */
+async function readBounded(response: Response, limit: number): Promise<string | undefined> {
+  if (response.body === null) return ''
+  const declared = Number(response.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > limit) {
+    await response.body.cancel().catch(() => {})
+    return undefined
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let size = 0
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return text + decoder.decode()
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel().catch(() => {})
+      return undefined
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+}
+
 /** Outcome of one attempt: a body, or a failure that may be retried. */
 type Attempt =
   | { readonly ok: true; readonly body: string; readonly contentType: string | null }
@@ -143,6 +172,7 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
   const sleep = options.sleep ?? defaultSleep
   const random = options.random ?? Math.random
   const now = options.now ?? Date.now
+  const maxBodyBytes = options.maxBodyBytes ?? 2 * 1024 * 1024
 
   const allowedOrigins = new Set(bases.map(base => new URL(base).origin))
 
@@ -176,7 +206,11 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
       }
       const { status } = response
       if (status >= 200 && status < 300) {
-        return { ok: true, body: await response.text(), contentType: response.headers.get('content-type') }
+        const body = await readBounded(response, maxBodyBytes)
+        if (body === undefined) {
+          return { ok: false, retry: false, error: new SkillsShError('bad-response', `skills.sh answered with more than ${maxBodyBytes} bytes`) }
+        }
+        return { ok: true, body, contentType: response.headers.get('content-type') }
       }
       // Release the connection; the body of a failure is not needed.
       await response.body?.cancel().catch(() => {})
@@ -186,7 +220,12 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
         return { ok: false, retry: true, error, ...retryAfterMs === undefined ? {} : { retryAfterMs } }
       }
       if (status === 404) return { ok: false, retry: false, error: new SkillsShError('not-found', 'skills.sh has no such resource') }
-      if (status >= 500) return { ok: false, retry: true, error: new SkillsShError('network', `skills.sh answered HTTP ${status}`) }
+      if (status >= 500) {
+        // A 503 may say when to come back; the same cap as for 429 applies.
+        const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'), now())
+        const error = new SkillsShError('network', `skills.sh answered HTTP ${status}`, retryAfterMs)
+        return { ok: false, retry: true, error, ...retryAfterMs === undefined ? {} : { retryAfterMs } }
+      }
       return { ok: false, retry: false, error: new SkillsShError('bad-response', `skills.sh answered HTTP ${status}`) }
     } catch (error: unknown) {
       if (signal?.aborted) throw signal.reason

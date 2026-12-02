@@ -108,6 +108,12 @@ describe('searchSkills', () => {
     ])
   })
 
+  it('keeps at most 100 results even when upstream sends more', async () => {
+    const skills = Array.from({ length: 150 }, (_, index) => ({ id: `o/r/s${index}`, source: 'o/r', skillId: `s${index}` }))
+    const site = fakeSite({ '/api/search': () => Response.json({ skills }) })
+    expect((await searchSkills(site.client, 'ss')).results).toHaveLength(100)
+  })
+
   it('reports bad-response when the body has no skills list', async () => {
     const site = fakeSite({ '/api/search': () => Response.json({ error: 'nope' }) })
     await expect(searchSkills(site.client, 'ab')).rejects.toMatchObject({ kind: 'bad-response' })

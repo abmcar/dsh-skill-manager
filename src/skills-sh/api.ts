@@ -50,6 +50,7 @@ export async function searchSkills(client: SkillsShClient, query: string, signal
   const results: SearchResult[] = []
   const seen = new Set<string>()
   for (const raw of body.skills as unknown[]) {
+    if (results.length >= SEARCH_LIMIT) break
     const result = toResult(raw)
     if (result === undefined || seen.has(result.id)) continue
     seen.add(result.id)
