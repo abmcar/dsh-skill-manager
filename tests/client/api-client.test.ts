@@ -13,8 +13,8 @@ function fakeFetch(response: Response, sent: Sent[] = []): typeof fetch {
 describe('Skill Manager API client', () => {
   it('posts a { method, payload } envelope to the document-relative route', async () => {
     const sent: Sent[] = []
-    const api = createSkillManagerApi(fakeFetch(Response.json({ ok: true, value: { status: 'ok', skillDir: '/x/skills' } }), sent))
-    await expect(api.call('info', undefined)).resolves.toEqual({ ok: true, value: { status: 'ok', skillDir: '/x/skills' } })
+    const api = createSkillManagerApi(fakeFetch(Response.json({ ok: true, value: { skillDir: '/x/skills' } }), sent))
+    await expect(api.call('info', undefined)).resolves.toEqual({ ok: true, value: { skillDir: '/x/skills' } })
     expect(sent).toHaveLength(1)
     expect(sent[0]?.input).toBe('api/skill-manager')
     expect(sent[0]?.init.method).toBe('POST')
@@ -38,8 +38,8 @@ describe('Skill Manager API client', () => {
   })
   it.each([
     ['a null value', { ok: true, value: null }],
-    ['a missing skillDir', { ok: true, value: { status: 'ok' } }],
-    ['a non-string skillDir', { ok: true, value: { status: 'ok', skillDir: 42 } }],
+    ['a missing skillDir', { ok: true, value: {} }],
+    ['a non-string skillDir', { ok: true, value: { skillDir: 42 } }],
   ])('throws on a malformed info success with %s', async (_, body) => {
     const api = createSkillManagerApi(fakeFetch(Response.json(body)))
     await expect(api.call('info', undefined)).rejects.toThrow('malformed info result')

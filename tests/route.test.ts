@@ -5,7 +5,7 @@ import { createSkillManagerRoute, registerSkillManagerRoute } from '../src/route
 import { SkillManager } from '../src/skill-manager.ts'
 
 const SKILL_DIR = '/tmp/dsh-home/skills'
-const manager = () => new SkillManager({ skillDir: () => ({ status: 'ok', skillDir: SKILL_DIR }) })
+const manager = () => new SkillManager({ skillDir: SKILL_DIR })
 
 function route(): ConnectionFetchRoute {
   return createSkillManagerRoute(manager())
@@ -44,7 +44,7 @@ describe('Skill Manager route dispatch', () => {
   it('returns the DSH skill directory for an info request', async () => {
     expect(await send(post({ method: 'info' }))).toEqual({
       status: 200,
-      body: { ok: true, value: { status: 'ok', skillDir: SKILL_DIR } },
+      body: { ok: true, value: { skillDir: SKILL_DIR } },
     })
   })
 

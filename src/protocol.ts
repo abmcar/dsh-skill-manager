@@ -10,40 +10,19 @@
 /** Absolute path of the plugin's route, below DSH's shared `/api` channel. */
 export const ROUTE_PATH = '/api/skill-manager'
 
-/**
- * Facts about the Skill Manager returned by the `info` method: the DSH skill
- * directory, or why the plugin cannot tell which directory DSH scans.
- */
-export type SkillManagerInfo =
-  | {
-    readonly status: 'ok'
-    /** Absolute DSH skill directory: the scanned DSH home plus `/skills`. */
-    readonly skillDir: string
-  }
-  | {
-    readonly status: 'unsupported'
-    /**
-     * `conflicting-dsh-homes`: skill providers scan different DSH homes, so no single DSH skill directory exists.
-     * `unresolvable-dsh-home`: a provider's `dshHome` is an expression the plugin cannot evaluate.
-     */
-    readonly reason: 'conflicting-dsh-homes' | 'unresolvable-dsh-home'
-    /** The distinct directories the plugin could resolve, sorted. */
-    readonly skillDirs: readonly string[]
-  }
+/** Facts about the Skill Manager returned by the `info` method. */
+export interface SkillManagerInfo {
+  /** Absolute path of the DSH skill directory (`$DSH_HOME` or `~/.dsh`, plus `/skills`). */
+  readonly skillDir: string
+}
 
 /**
  * Whether a value has the shape of {@link SkillManagerInfo}.
  * @param value - an untrusted `info` result value.
- * @returns true when every field the page reads is present and typed.
+ * @returns true when `skillDir` is a string.
  */
 export function isSkillManagerInfo(value: unknown): value is SkillManagerInfo {
-  if (typeof value !== 'object' || value === null) return false
-  const info = value as { status?: unknown; skillDir?: unknown; reason?: unknown; skillDirs?: unknown }
-  if (info.status === 'ok') return typeof info.skillDir === 'string'
-  return info.status === 'unsupported'
-    && (info.reason === 'conflicting-dsh-homes' || info.reason === 'unresolvable-dsh-home')
-    && Array.isArray(info.skillDirs)
-    && info.skillDirs.every(dir => typeof dir === 'string')
+  return typeof value === 'object' && value !== null && typeof (value as { skillDir?: unknown }).skillDir === 'string'
 }
 
 /** Every method: its request payload and its success value. */
