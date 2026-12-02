@@ -17,7 +17,7 @@ The `owner/repo` part of a Skill ID: the GitHub repository a skill was published
 _Avoid_: Origin, repo
 
 **DSH skill directory**:
-The directory DSH scans for user skills (`~/.dsh/skills`), and the only place the plugin writes.
+The `skills` directory under the resolved DSH home (`$DSH_HOME/skills`, default `~/.dsh/skills`) that DSH scans for user skills, and the only place the plugin writes.
 _Avoid_: Install dir, skills folder
 
 **Managed skill**:
@@ -25,7 +25,7 @@ A skill the plugin installed and records in its manifest. Skills placed in the D
 _Avoid_: Installed skill (ambiguous), local skill
 
 **Manifest**:
-The plugin's record of every managed skill: its Skill ID, Snapshot hash and install time.
+The plugin's record of every managed skill: its Skill ID, the Snapshot hash it was installed from, the Local content hash, and install time.
 _Avoid_: Lock file, registry
 
 **Snapshot**:
@@ -36,13 +36,20 @@ _Avoid_: Version, release
 The opaque content hash skills.sh returns with a snapshot. It is the only version signal skills.sh exposes; there is no commit or version number.
 _Avoid_: Version, commit, checksum
 
+**Local content hash**:
+A hash of a managed skill's files as written at install or update time, used to tell whether the user has since edited them. Distinct from the Snapshot hash.
+_Avoid_: Checksum
+
+**Locally modified**:
+A managed skill whose files no longer match its Local content hash.
+
 **Update available**:
 A managed skill whose current Snapshot hash on skills.sh differs from the one in the manifest.
 
 **Source gone**:
-A managed skill that skills.sh no longer serves. Its local copy stays until the user uninstalls it.
+A Skill ID that skills.sh no longer serves. This can be found when installing, or later for a managed skill, whose local copy then stays until the user uninstalls it.
 _Avoid_: Deleted, broken
 
 **Conflict**:
-An install whose target folder is already taken by an unmanaged skill or by a managed skill with a different Skill ID.
+An install whose target folder already exists and does not belong to a managed skill with the same Skill ID. That covers any unmanaged folder (whether or not DSH can load it) and a managed skill with a different Skill ID.
 _Avoid_: Duplicate (a reinstall of the same Skill ID is not a conflict)
