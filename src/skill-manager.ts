@@ -71,7 +71,7 @@ export class SkillManager {
   /** Last update check per Skill ID: the Snapshot hash skills.sh served, or null for Source gone. */
   readonly #remote = new Map<string, { readonly latestHash: string | null; readonly checkedAt: string; readonly ticket: number }>()
   readonly #scheduler: UpdateScheduler
-  #checking: Promise<UpdateCheckResult> | undefined
+  #checking: Promise<Omit<UpdateCheckResult, 'skills'>> | undefined
   #lastCheckedAt: string | null = null
   /** Orders Snapshot observations: a reply only counts if no later-started request has already reported. */
   #tickets = 0
@@ -88,7 +88,11 @@ export class SkillManager {
     this.#skillDir = options.skillDir
     this.#skillsSh = options.skillsSh ?? createSkillsShClient()
     this.#now = options.now ?? (() => new Date())
-    this.#scheduler = new UpdateScheduler(() => this.checkUpdates(), options.clock)
+    // One freshness clock for manual and scheduled checks: the time the last check completed.
+    this.#scheduler = new UpdateScheduler(() => this.#checkRemote(), options.clock, () => {
+      const last = this.#lastCheckedAt
+      return last === null ? null : Date.parse(last)
+    })
   }
 
   #exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -305,13 +309,19 @@ export class SkillManager {
    * A check already running (from the page or the schedule) is joined.
    * @returns the check time, the per-skill failures and the refreshed list.
    */
-  checkUpdates(): Promise<UpdateCheckResult> {
-    // One check at a time, whoever asks (the page, the schedule): later callers join it.
+  async checkUpdates(): Promise<UpdateCheckResult> {
+    const { checkedAt, failed } = await this.#checkRemote()
+    // Local states are built only for a caller that shows them, never for the silent schedule.
+    return { checkedAt, failed, skills: (await this.list()).skills }
+  }
+
+  /** The remote half of a check, shared by the page and the schedule: one at a time, later callers join. */
+  #checkRemote(): Promise<Omit<UpdateCheckResult, 'skills'>> {
     this.#checking ??= this.#runCheck().finally(() => { this.#checking = undefined })
     return this.#checking
   }
 
-  async #runCheck(): Promise<UpdateCheckResult> {
+  async #runCheck(): Promise<Omit<UpdateCheckResult, 'skills'>> {
     const { skills } = await readManifest(this.#skillDir)
     const checkedAt = this.#now().toISOString()
     const failed: UpdateCheckFailure[] = []
@@ -330,7 +340,7 @@ export class SkillManager {
       }
     }
     this.#lastCheckedAt = checkedAt
-    return { checkedAt, failed, skills: (await this.list()).skills }
+    return { checkedAt, failed }
   }
 
   /**
@@ -340,9 +350,11 @@ export class SkillManager {
    */
   async summary(refresh = false): Promise<UpdateSummary> {
     if (refresh) void this.#scheduler.refreshIfStale()
+    // Read before any await: the page polls until this turns false, so it must not miss a check that just started.
+    const checking = this.#checking !== undefined
     const { skills } = await readManifest(this.#skillDir)
     const updates = skills.filter(skill => this.#remoteOf(skill)?.state === 'update-available').length
-    return { updates, lastCheckedAt: this.#lastCheckedAt, checking: this.#checking !== undefined }
+    return { updates, lastCheckedAt: this.#lastCheckedAt, checking: checking || this.#checking !== undefined }
   }
 
   /**

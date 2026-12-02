@@ -22,6 +22,8 @@ export interface InstalledListProps {
   readonly onChanged: () => void
   /** Told the number of available updates each time the list loads. */
   readonly onUpdateCount?: (count: number) => void
+  /** Changes when a check lands elsewhere; the rows reload in place, keeping open confirmations and results. */
+  readonly refreshToken?: string | null
 }
 
 type Load =
@@ -211,7 +213,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
  * @param props - translator, Host API and change listener.
  * @returns the list section.
  */
-export function InstalledList({ t, api, onChanged, onUpdateCount }: InstalledListProps): ReactNode {
+export function InstalledList({ t, api, onChanged, onUpdateCount, refreshToken }: InstalledListProps): ReactNode {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   // The latest load owns the list; a newer one, or unmounting, aborts it.
   const loading = useRef<AbortController>(undefined)
@@ -235,6 +237,14 @@ export function InstalledList({ t, api, onChanged, onUpdateCount }: InstalledLis
     reload()
     return () => { loading.current?.abort() }
   }, [reload])
+
+  // A check that landed elsewhere (page open, schedule): reload the rows without remounting them.
+  const seenToken = useRef(refreshToken)
+  useEffect(() => {
+    if (seenToken.current === refreshToken) return
+    seenToken.current = refreshToken
+    reload()
+  }, [refreshToken, reload])
 
   const [check, setCheck] = useState<Check>({ status: 'idle' })
   const checkUpdates = useCallback(() => {

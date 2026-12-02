@@ -68,7 +68,7 @@ type Outcome =
 /** How often the page re-reads the Host while a background check it started is running. */
 export const CHECK_POLL_MS = 2000
 
-const NO_BADGE: UpdateBadge = { count: () => 0, subscribe: () => () => {}, set: () => {}, refresh: async () => undefined }
+const NO_BADGE: UpdateBadge = { count: () => 0, lastCheckedAt: () => null, subscribe: () => () => {}, set: () => {}, refresh: async () => undefined }
 
 export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageProps): ReactNode {
   const [attempt, setAttempt] = useState(0)
@@ -93,16 +93,15 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
   const managed = useManagedIds(api)
   const updateCount = useSyncExternalStore(badge.subscribe, badge.count)
   // Opening the page re-checks if the Host's last check is over an hour old. The check runs in the
-  // background; when it ends, the Installed list reloads to show its results. Nothing pops up.
-  const [checkGeneration, setCheckGeneration] = useState(0)
+  // background and is polled until it ends; any check that lands (this one, or a scheduled one seen
+  // by the nav icon's poll) reloads the Installed rows in place. Nothing pops up.
+  const lastCheckedAt = useSyncExternalStore(badge.subscribe, badge.lastCheckedAt)
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const poll = (refresh: boolean): void => {
       void badge.refresh(refresh).then((checking) => {
-        if (stopped) return
-        if (checking === true) timer = setTimeout(() => poll(false), CHECK_POLL_MS)
-        else if (!refresh) setCheckGeneration(value => value + 1)
+        if (!stopped && checking === true) timer = setTimeout(() => poll(false), CHECK_POLL_MS)
       })
     }
     poll(true)
@@ -152,7 +151,7 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
       {tab === 'installed' && (
         <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed">
           {/* Remounted after every install (from either tab), so it never shows a stale Manifest. */}
-          <InstalledList key={`${managed.version}:${checkGeneration}`} t={t} api={api} onChanged={managed.reload} onUpdateCount={badge.set} />
+          <InstalledList key={managed.version} t={t} api={api} onChanged={managed.reload} onUpdateCount={badge.set} refreshToken={lastCheckedAt} />
         </div>
       )}
     </section>

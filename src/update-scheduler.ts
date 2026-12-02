@@ -43,15 +43,20 @@ export class UpdateScheduler {
   /**
    * @param check - one full update check; may reject.
    * @param clock - timers and time.
+   * @param lastChecked - when the last check by anyone completed (ms since epoch), when the
+   *   caller also runs checks outside this scheduler; defaults to this scheduler's own record.
    */
-  constructor(check: () => Promise<unknown>, clock: SchedulerClock = SYSTEM_CLOCK) {
+  constructor(check: () => Promise<unknown>, clock: SchedulerClock = SYSTEM_CLOCK, lastChecked?: () => number | null) {
     this.#check = check
     this.#clock = clock
+    this.#lastChecked = lastChecked
   }
+
+  readonly #lastChecked: (() => number | null) | undefined
 
   /** Time of the last successful check, or null before the first. */
   get lastCheckedAt(): number | null {
-    return this.#lastCheckedAt
+    return this.#lastChecked?.() ?? this.#lastCheckedAt
   }
 
   /** Whether a check is running now. */
@@ -103,7 +108,7 @@ export class UpdateScheduler {
    */
   refreshIfStale(): Promise<void> {
     if (this.#running !== undefined) return this.#running
-    const last = this.#lastCheckedAt
+    const last = this.lastCheckedAt
     if (last !== null && this.#clock.now() - last < STALE_AFTER_MS) return Promise.resolve()
     return this.checkNow()
   }

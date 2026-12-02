@@ -90,7 +90,8 @@ function parseUpdate(payload: unknown): Parsed<UpdateRequest> {
   return parsed
 }
 
-const MAX_BATCH = 1000
+/** Largest Update all batch; far above any real skill directory, and never below what `updateAll` offers. */
+const MAX_BATCH = 100_000
 
 function parseUpdateAll(payload: unknown): Parsed<UpdateAllRequest> {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { ok: false, message: 'payload must be an object' }

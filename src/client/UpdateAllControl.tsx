@@ -40,6 +40,8 @@ const isEdited = (local: LocalState): boolean => local === 'modified' || local =
  */
 export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControlProps): ReactNode {
   const [state, setState] = useState<State>({ status: 'idle' })
+  // Skills whose retry is in flight: their Retry stays disabled, so one click is one update.
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set())
   const available = skills.filter(entry => entry.remote?.state === 'update-available').length
 
   const plan = (): void => {
@@ -79,14 +81,26 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
         ? { ...current, results: current.results.map(entry => entry.id === id ? outcome : entry) }
         : current)
     }
-    replace({ id, outcome: 'failed', code: 'skill-manager/internal', message: t('working') })
+    if (retrying.has(id)) return
+    setRetrying(current => new Set(current).add(id))
+    const done = (): void => {
+      setRetrying((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+    }
     api.call('update', { id, confirmed: true, ...discard.includes(id) ? { discardEdits: true } : {} }).then(
       (reply) => {
         if (!reply.ok) replace({ id, outcome: 'failed', code: reply.error.code, message: reply.error.message })
         else replace(reply.value.status === 'updated' ? { id, outcome: 'updated' } : { id, outcome: 'confirm', local: reply.value.local })
+        done()
         onChanged()
       },
-      (error: unknown) => replace({ id, outcome: 'failed', ...toError(error) }),
+      (error: unknown) => {
+        replace({ id, outcome: 'failed', ...toError(error) })
+        done()
+      },
     )
   }
 
@@ -95,11 +109,13 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <span>
-        <button type="button" style={ROW_BUTTON} disabled={busy || state.status === 'confirm'} aria-busy={busy} onClick={plan}>
-          {busy ? t('updatingAll') : t('updateAll', { count: available })}
-        </button>
-      </span>
+      {(available > 0 || busy || state.status === 'confirm') && (
+        <span>
+          <button type="button" style={ROW_BUTTON} disabled={busy || state.status === 'confirm'} aria-busy={busy} onClick={plan}>
+            {busy ? t('updatingAll') : t('updateAll', { count: available })}
+          </button>
+        </span>
+      )}
       {state.status === 'confirm' && (
         <ConfirmPanel
           title={t('updateAllTitle')}
@@ -139,7 +155,10 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
               <li key={entry.id}>
                 {entry.id}: {entry.outcome === 'updated' && t('updateAllUpdated')}
                 {entry.outcome === 'confirm' && t('updateAllEdited')}
-                {entry.outcome === 'failed' && (
+                {entry.outcome === 'failed' && retrying.has(entry.id) && (
+                  <button type="button" style={ROW_BUTTON} disabled aria-busy="true">{t('working')}</button>
+                )}
+                {entry.outcome === 'failed' && !retrying.has(entry.id) && (
                   <>
                     {entry.code === 'skills-sh/not-found' ? t('sourceGone') : t('actionFailed', { message: entry.message })}{' '}
                     <button type="button" style={ROW_BUTTON} onClick={() => retry(entry.id)}>{t('retry')}</button>

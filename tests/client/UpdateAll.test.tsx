@@ -82,6 +82,28 @@ describe('UpdateAllControl', () => {
   })
 })
 
+describe('UpdateAllControl retry', () => {
+  it('disables a skill\'s Retry while its retry runs, so one click is one update', async () => {
+    let finish: (value: unknown) => void = () => {}
+    const skills = [row('a/b/pdf', 'unchanged', 'update-available')]
+    const { api, calls } = fakeApi({
+      updateAll: (payload) => (payload as { confirmed?: boolean }).confirmed === true
+        ? ok({ status: 'done', results: [{ id: 'a/b/pdf', outcome: 'failed', code: 'skills-sh/network', message: 'offline' }] })
+        : ok({ status: 'confirm', skills: [{ id: 'a/b/pdf', local: 'unchanged' }] }),
+      update: () => new Promise(resolve => { finish = resolve }),
+    })
+    render(<UpdateAllControl t={t} api={api} skills={skills} onChanged={vi.fn<() => void>()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Update all (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: en.confirmUpdate }))
+    fireEvent.click(await screen.findByRole('button', { name: en.retry }))
+    expect((screen.getByRole('button', { name: en.working }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: en.retry })).toBeNull()
+    finish(ok({ status: 'updated', skill: record('a/b/pdf') }))
+    expect(await screen.findByText(new RegExp(en.updateAllUpdated))).toBeTruthy()
+    expect(calls.filter(entry => entry.method === 'update')).toHaveLength(1)
+  })
+})
+
 describe('update count badge', () => {
   it('shows the Host\'s count on the nav icon, and nothing when there are no updates', async () => {
     let updates = 0
@@ -93,6 +115,17 @@ describe('update count badge', () => {
     updates = 3
     await act(async () => { await badge.refresh() })
     expect(screen.getByTestId('update-count').textContent).toBe('3')
+  })
+
+  it('ignores a reply to a read that started before a newer count was set', async () => {
+    let answer: (value: unknown) => void = () => {}
+    const { api } = fakeApi({ summary: () => new Promise(resolve => { answer = resolve }) })
+    const badge = createUpdateBadge(api)
+    const stale = badge.refresh()
+    badge.set(0)
+    answer(ok({ updates: 4, lastCheckedAt: null, checking: false }))
+    await stale
+    expect(badge.count()).toBe(0)
   })
 
   it('never surfaces a failed read', async () => {
@@ -108,12 +141,13 @@ describe('update count badge', () => {
     try {
       let checking = true
       let updates = 0
+      let lastCheckedAt: string | null = null
       let listed = [row('a/b/pdf', 'unchanged', null)]
       const { api, calls } = fakeApi({
         info: () => ok({ skillDir: '/d' }),
         managed: () => ok({ skills: [] }),
         list: () => ok({ skills: listed }),
-        summary: () => ok({ updates, lastCheckedAt: null, checking }),
+        summary: () => ok({ updates, lastCheckedAt, checking }),
       })
       const badge = createUpdateBadge(api)
       render(<SkillManagerPage t={t} api={api} badge={badge} />)
@@ -125,6 +159,7 @@ describe('update count badge', () => {
       // The silent check finishes on the Host.
       checking = false
       updates = 1
+      lastCheckedAt = '2026-12-02T13:00:00.000Z'
       listed = [row('a/b/pdf', 'unchanged', 'update-available')]
       await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
       expect(await screen.findByText(en.remoteUpdateAvailable)).toBeTruthy()

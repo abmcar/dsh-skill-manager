@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SkillManager } from '../src/skill-manager.ts'
 import type { SchedulerClock } from '../src/update-scheduler.ts'
 import { SKILL_MD, fakeDownloads, now, pdf, skillDir } from './support/skill-dir.ts'
@@ -83,7 +83,7 @@ describe('summary and background checks', () => {
     const { manager, urls } = await threeInstalled()
     const before = urls.length
     const [a, b] = await Promise.all([manager.checkUpdates(), manager.checkUpdates()])
-    expect(a).toBe(b)
+    expect(a).toEqual(b)
     expect(urls.length - before).toBe(3)
   })
 
@@ -94,14 +94,23 @@ describe('summary and background checks', () => {
     catalog['a/b/pdf'] = next(pdf)
     const first = await manager.summary(true)
     expect(first.checking).toBe(true)
-    await new Promise(resolve => setTimeout(resolve, 20))
-    expect(await manager.summary()).toMatchObject({ updates: 1, checking: false })
+    await vi.waitFor(async () => expect(await manager.summary()).toMatchObject({ updates: 1, checking: false }))
     // The schedule also runs the check silently on its timer.
     const stop = manager.startBackgroundChecks()
     catalog['a/b/docx'] = next(docx)
     fire()
-    await new Promise(resolve => setTimeout(resolve, 20))
-    expect((await manager.summary()).updates).toBe(2)
+    await vi.waitFor(async () => expect((await manager.summary()).updates).toBe(2))
     stop()
+  })
+})
+
+describe('check freshness', () => {
+  it('counts a manual check as fresh, so opening the page right after does not re-download', async () => {
+    const clock: SchedulerClock = { now: () => Date.UTC(2026, 11, 2, 12, 30), setTimeout: () => 1, clearTimeout: () => {} }
+    const { manager, urls } = await threeInstalled(clock)
+    await manager.checkUpdates()
+    const before = urls.length
+    expect((await manager.summary(true)).checking).toBe(false)
+    expect(urls.length).toBe(before)
   })
 })
