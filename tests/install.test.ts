@@ -1,81 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { MANIFEST_FILE } from '../src/manifest.ts'
 import { SkillManager, SkillManagerError } from '../src/skill-manager.ts'
-import { SkillsShError, createSkillsShClient } from '../src/skills-sh/client.ts'
-
-/** Whether the temp disk folds case (macOS, Windows), probed once. */
-const CASE_INSENSITIVE = (() => {
-  const probe = mkdtempSync(join(tmpdir(), 'skill-manager-case-'))
-  try {
-    mkdirSync(join(probe, 'A'))
-    return existsSync(join(probe, 'a'))
-  } finally {
-    rmSync(probe, { recursive: true, force: true })
-  }
-})()
-
-const SKILL_MD = '---\nname: pdf\ndescription: Work with PDFs\n---\n# PDF\n'
-
-interface FakeFile { readonly path: unknown; readonly contents: unknown }
-
-let root: string
-let skillDir: string
-let outside: string
-let clock = 0
-
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'skill-manager-install-'))
-  skillDir = join(root, 'home', 'skills')
-  outside = join(root, 'outside')
-  await mkdir(skillDir, { recursive: true })
-  await mkdir(outside)
-  clock = 0
-})
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true })
-})
-
-/** A fake skills.sh download endpoint; every request URL is recorded. */
-function fakeDownloads(snapshots: Record<string, { files: FakeFile[]; hash: string } | number | (() => Response)>) {
-  const urls: string[] = []
-  const skillsSh = createSkillsShClient({
-    maxAttempts: 1,
-    sleep: async () => {},
-    fetch: async (url) => {
-      urls.push(url)
-      const id = decodeURIComponent(new URL(url).pathname.replace(/^\/api\/download\//, ''))
-      const entry = snapshots[id]
-      if (entry === undefined || entry === 404) return Response.json({ error: 'not_found' }, { status: 404 })
-      if (typeof entry === 'number') return Response.json({}, { status: entry })
-      if (typeof entry === 'function') return entry()
-      return Response.json(entry)
-    },
-  })
-  return { skillsSh, urls }
-}
-
-const now = () => new Date(Date.UTC(2026, 11, 2, 12, 0, clock++))
-
-function manager(snapshots: Parameters<typeof fakeDownloads>[0]) {
-  const { skillsSh, urls } = fakeDownloads(snapshots)
-  return { manager: new SkillManager({ skillDir, skillsSh, now }), urls }
-}
-
-const pdf = { files: [{ path: 'SKILL.md', contents: SKILL_MD }, { path: 'scripts/fill.py', contents: 'print(1)\n' }], hash: 'snap-1' }
-
-async function readManifest(): Promise<unknown> {
-  return JSON.parse(await readFile(join(skillDir, MANIFEST_FILE), 'utf8')) as unknown
-}
-
-/** Every entry of the skill directory, so a test can prove nothing extra was left behind. */
-async function entries(dir = skillDir): Promise<string[]> {
-  return (await readdir(dir)).sort()
-}
+import { SkillsShError } from '../src/skills-sh/client.ts'
+import { CASE_INSENSITIVE, SKILL_MD, entries, fakeDownloads, manager, now, outside, pdf, readManifest, root, skillDir } from './support/skill-dir.ts'
 
 describe('install', () => {
   it('writes the Snapshot into <skillDir>/<slug> and records it in the Manifest', async () => {

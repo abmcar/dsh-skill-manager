@@ -41,6 +41,26 @@ export type SkillManagerKey =
   | 'sourceGone'
   | 'invalidSnapshot'
   | 'reservedFolder'
+  | 'tabSearch'
+  | 'stateUnreadable'
+  | 'unreadableWarning'
+  | 'uninstallTitle'
+  | 'tabInstalled'
+  | 'installedTitle'
+  | 'installedEmpty'
+  | 'installedLoadFailed'
+  | 'installedAt'
+  | 'stateUnchanged'
+  | 'stateModified'
+  | 'stateMissing'
+  | 'uninstall'
+  | 'removeRecord'
+  | 'working'
+  | 'confirmUninstall'
+  | 'confirmUninstallMessage'
+  | 'modifiedWarning'
+  | 'actionFailed'
+  | 'reinstallBlocked'
 
 export const en: Record<SkillManagerKey, string> = {
   nav: 'Skill Manager',
@@ -81,6 +101,26 @@ export const en: Record<SkillManagerKey, string> = {
   installFailed: 'Install failed: {message}',
   sourceGone: 'skills.sh no longer serves this skill (Source gone).',
   invalidSnapshot: 'skills.sh sent files that cannot be installed safely: {message}',
+  tabSearch: 'Find skills',
+  stateUnreadable: 'Cannot read',
+  unreadableWarning: 'Its files could not be read, so local edits cannot be ruled out.',
+  uninstallTitle: 'Confirm uninstall',
+  tabInstalled: 'Installed',
+  installedTitle: 'Managed skills',
+  installedEmpty: 'No skills installed by Skill Manager yet. Find one in the search tab.',
+  installedLoadFailed: 'Could not load the Managed skills: {message}',
+  installedAt: 'Installed {time}',
+  stateUnchanged: 'Up to date',
+  stateModified: 'Locally modified',
+  stateMissing: 'Missing locally',
+  uninstall: 'Uninstall',
+  removeRecord: 'Remove record',
+  working: 'Working…',
+  confirmUninstall: 'Yes, uninstall',
+  confirmUninstallMessage: 'Uninstall {name}? Its folder will be deleted from the DSH skill directory.',
+  modifiedWarning: 'Its files were edited locally, and those edits will be lost.',
+  actionFailed: 'Failed: {message}',
+  reinstallBlocked: 'The folder is now taken by another skill. Install it from the search tab to see the Conflict.',
   reservedFolder: 'The folder name is reserved in the DSH skill directory, so this skill cannot be installed.',
 }
 
@@ -123,5 +163,25 @@ export const zh: Record<SkillManagerKey, string> = {
   installFailed: '安装失败：{message}',
   sourceGone: 'skills.sh 已不再提供这个技能（来源已失效）。',
   invalidSnapshot: 'skills.sh 返回的文件无法安全安装：{message}',
+  tabSearch: '查找技能',
+  stateUnreadable: '无法读取',
+  unreadableWarning: '它的文件无法读取，不能排除本地修改。',
+  uninstallTitle: '确认卸载',
+  tabInstalled: '已安装',
+  installedTitle: '已管理的技能',
+  installedEmpty: '技能管理还没有安装任何技能。可以在查找页里安装。',
+  installedLoadFailed: '无法加载已管理的技能：{message}',
+  installedAt: '安装于 {time}',
+  stateUnchanged: '最新',
+  stateModified: '本地已修改',
+  stateMissing: '本地缺失',
+  uninstall: '卸载',
+  removeRecord: '删除记录',
+  working: '处理中…',
+  confirmUninstall: '确认卸载',
+  confirmUninstallMessage: '卸载 {name}？它的文件夹会从 DSH 技能目录中删除。',
+  modifiedWarning: '它的文件在本地被编辑过，这些修改将会丢失。',
+  actionFailed: '操作失败：{message}',
+  reinstallBlocked: '这个文件夹现在被另一个技能占用。请在查找页安装它，以查看冲突说明。',
   reservedFolder: '该文件夹名在 DSH 技能目录中是保留名称，无法安装这个技能。',
 }

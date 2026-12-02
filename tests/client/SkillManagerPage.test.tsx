@@ -110,3 +110,28 @@ describe('SkillManagerPage installed markers', () => {
     expect(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByText('Installed')).toBeTruthy()
   })
 })
+
+describe('SkillManagerPage tabs', () => {
+  it('switches to the Installed tab, which lists Managed skills, and keeps the search when switching back', async () => {
+    const managedSkill = {
+      id: 'a/b/pdf', source: 'a/b', folder: 'pdf', snapshotHash: 's', localHash: 'l', files: {},
+      installedAt: '2026-12-02T12:00:00.000Z', updatedAt: '2026-12-02T12:00:00.000Z',
+    }
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [managedSkill] } }
+        case 'list': return { ok: true, value: { skills: [{ skill: managedSkill, local: 'modified' }] } }
+        case 'search': return { ok: true, value: { query: 'pd', results: [] } }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pd' } })
+    fireEvent.click(screen.getByRole('tab', { name: en.tabInstalled }))
+    const row = await screen.findByRole('listitem', { name: 'a/b/pdf' })
+    expect(row.textContent).toContain(en.stateModified)
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSearch }))
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('pd')
+  })
+})

@@ -5,7 +5,7 @@
  * {@link SkillManager}. No business logic lives here.
  */
 import type { ConnectionFetchRoute, HostConnectionFetch } from '@deepseek-ai/dsh-client-connection'
-import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, OVERWRITE_INTENTS, ROUTE_PATH, isJsonMediaType, type InstallRequest, type OverwriteIntent, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, OVERWRITE_INTENTS, ROUTE_PATH, isJsonMediaType, type InstallRequest, type OverwriteIntent, type UninstallRequest, type RpcErrorCode, type RpcMethod, type RpcMethods, type RpcResult } from './protocol.ts'
 import { isInstallableSkillId } from './skill-id.ts'
 import { ManifestError } from './manifest.ts'
 import { SkillManagerError, type SkillManager } from './skill-manager.ts'
@@ -66,12 +66,39 @@ function parseInstall(payload: unknown): Parsed<InstallRequest> {
   return { ok: true, value: typeof owner === 'string' ? { id: id.value.id, overwrite, owner } : { id: id.value.id, overwrite } }
 }
 
+function parseUninstall(payload: unknown): Parsed<UninstallRequest> {
+  const id = parseSkillIdPayload(payload)
+  if (!id.ok) return id
+  const { confirmed, discardEdits, recordOnly } = payload as { confirmed?: unknown; discardEdits?: unknown; recordOnly?: unknown }
+  const flag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean'
+  if (!flag(confirmed) || !flag(discardEdits) || !flag(recordOnly)) return { ok: false, message: 'confirmed, discardEdits and recordOnly must be booleans' }
+  return {
+    ok: true,
+    value: {
+      id: id.value.id,
+      ...confirmed === undefined ? {} : { confirmed },
+      ...discardEdits === undefined ? {} : { discardEdits },
+      ...recordOnly === undefined ? {} : { recordOnly },
+    },
+  }
+}
+
 const METHODS: { readonly [M in RpcMethod]: MethodEntry<M> } = {
   info: { parse: noPayload, run: manager => manager.info() },
   search: { parse: parseSearch, run: (manager, { query }, signal) => manager.search(query, signal) },
   describe: { parse: parseSkillIdPayload, run: (manager, { id }, signal) => manager.describe(id, signal) },
   install: { parse: parseInstall, run: (manager, request, signal) => manager.install(request, signal) },
   managed: { parse: noPayload, run: manager => manager.managed() },
+  list: { parse: noPayload, run: manager => manager.list() },
+  uninstall: { parse: parseUninstall, run: (manager, request) => manager.uninstall(request) },
+}
+
+/** HTTP status for each Skill Manager refusal. */
+const SKILL_MANAGER_ERROR_STATUS: { readonly [C in SkillManagerError['code']]: number } = {
+  'reserved-folder': 409,
+  'rollback-failed': 500,
+  'not-managed': 404,
+  'unsafe-folder': 409,
 }
 
 function isMethod(name: string): name is RpcMethod {
@@ -121,7 +148,7 @@ async function handle(manager: SkillManager, request: Request): Promise<Response
     // skills.sh failures keep their typed kind, so the page can render each one.
     if (error instanceof SkillsShError) return failure(502, `skills-sh/${error.kind}`, error.message)
     if (error instanceof InvalidSnapshotError) return failure(502, 'skill-manager/invalid-snapshot', error.message)
-    if (error instanceof SkillManagerError) return failure(error.code === 'reserved-folder' ? 409 : 500, `skill-manager/${error.code}`, error.message)
+    if (error instanceof SkillManagerError) return failure(SKILL_MANAGER_ERROR_STATUS[error.code], `skill-manager/${error.code}`, error.message)
     if (error instanceof ManifestError) return failure(500, 'skill-manager/manifest', error.message)
     return failure(500, 'skill-manager/internal', error instanceof Error ? error.message : String(error))
   }

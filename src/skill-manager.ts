@@ -9,9 +9,9 @@ import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { readManifest, writeManifest } from './manifest.ts'
-import type { InstallConfirmation, InstallRequest, InstallResult, ManagedList, ManagedSkill, SearchResponse, SkillDescription, SkillManagerInfo } from './protocol.ts'
+import type { InstallConfirmation, InstallRequest, InstallResult, LocalState, ManagedList, ManagedSkill, ManagedSkillList, SearchResponse, SkillDescription, SkillManagerInfo, UninstallRequest, UninstallResult } from './protocol.ts'
 import { parseSkillId } from './skill-id.ts'
-import { hashSkillFolder, parseSnapshot, writeSnapshot } from './snapshot.ts'
+import { InvalidSnapshotError, hashSkillFolder, parseSnapshot, writeSnapshot } from './snapshot.ts'
 import { describeSkill, searchSkills } from './skills-sh/api.ts'
 import { createSkillsShClient, type SkillsShClient } from './skills-sh/client.ts'
 
@@ -32,7 +32,7 @@ export const STAGING_PREFIX = '.skill-manager-tmp-'
 export class SkillManagerError extends Error {
   override readonly name = 'SkillManagerError'
 
-  constructor(readonly code: 'reserved-folder' | 'rollback-failed', message: string) {
+  constructor(readonly code: 'reserved-folder' | 'rollback-failed' | 'not-managed' | 'unsafe-folder', message: string) {
     super(message)
   }
 }
@@ -106,6 +106,138 @@ export class SkillManager {
     return describeSkill(this.#skillsSh, id, signal)
   }
 
+  /**
+   * The folder a Manifest entry may touch. The Manifest is a file on disk and
+   * may have been edited by hand, so its folder must be exactly the Skill ID's
+   * slug: a plain, non-dot name directly inside the DSH skill directory.
+   * @returns the absolute folder path, or undefined when the entry is unsafe.
+   */
+  #folderOf(skill: ManagedSkill): string | undefined {
+    const slug = parseSkillId(skill.id)?.slug
+    if (slug === undefined || skill.folder !== slug || slug.startsWith('.')) return undefined
+    return join(this.#skillDir, slug)
+  }
+
+  /** Compare a Managed skill's folder with its Local content hash. */
+  async #localState(skill: ManagedSkill): Promise<LocalState> {
+    const folder = this.#folderOf(skill)
+    if (folder === undefined) return 'missing'
+    const stat = await lstatOrUndefined(folder)
+    if (stat === undefined) return 'missing'
+    // A symlink or file in place of the folder is not what was installed.
+    if (!stat.isDirectory()) return 'modified'
+    try {
+      return (await hashSkillFolder(folder)).localHash === skill.localHash ? 'unchanged' : 'modified'
+    } catch (error: unknown) {
+      if (error instanceof InvalidSnapshotError) return 'modified'
+      // One unreadable folder (permissions, I/O) must not hide the other rows.
+      return 'unreadable'
+    }
+  }
+
+  /**
+   * List every Managed skill with its local state. Unmanaged folders are never read.
+   * @throws {ManifestError} when the Manifest cannot be read.
+   */
+  async list(): Promise<ManagedSkillList> {
+    const { skills } = await readManifest(this.#skillDir)
+    const sorted = [...skills].sort((a, b) => a.id.localeCompare(b.id))
+    return { skills: await Promise.all(sorted.map(async skill => ({ skill, local: await this.#localState(skill) }))) }
+  }
+
+  /**
+   * Uninstall a Managed skill: remove its folder and its Manifest entry.
+   *
+   * Without `confirmed`, or with local edits (or an unreadable folder) not
+   * acknowledged by `discardEdits`, nothing is touched and a confirmation naming
+   * the local state is returned. A skill that is missing locally loses only its
+   * record; `recordOnly` asks for exactly that and never deletes a folder that
+   * has come back. The folder is first
+   * moved into a staging folder, so it disappears at once; if the Manifest then
+   * cannot be written, it is moved back.
+   * @param request - the Skill ID and what the user confirmed.
+   * @throws {SkillManagerError} `not-managed` for an unknown Skill ID, `unsafe-folder` for a tampered entry.
+   * @throws {ManifestError} when the Manifest cannot be read.
+   */
+  uninstall(request: UninstallRequest): Promise<UninstallResult> {
+    return this.#exclusive(() => this.#uninstall(request))
+  }
+
+  async #uninstall({ id, confirmed, discardEdits, recordOnly }: UninstallRequest): Promise<UninstallResult> {
+    const skillDir = this.#skillDir
+    const { skills } = await readManifest(skillDir)
+    const skill = skills.find(entry => entry.id === id)
+    if (skill === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
+    const folder = this.#folderOf(skill)
+    if (folder === undefined) {
+      throw new SkillManagerError('unsafe-folder', `the Manifest entry for ${id} names the folder ${JSON.stringify(skill.folder)}, which Skill Manager will not touch`)
+    }
+    const local = await this.#localState(skill)
+    const remaining = skills.filter(entry => entry !== skill)
+    if (local === 'missing') {
+      if (confirmed !== true) return { status: 'confirm', local }
+      await writeManifest(skillDir, remaining)
+      return { status: 'uninstalled' }
+    }
+    // Remove record never deletes files: a folder that came back needs a real uninstall.
+    if (recordOnly === true) return { status: 'confirm', local }
+    if (confirmed !== true || (local !== 'unchanged' && discardEdits !== true)) return { status: 'confirm', local }
+    await this.#refuseSharedFolder(skill, skills, folder)
+
+    const staging = await mkdtemp(join(skillDir, STAGING_PREFIX))
+    const removed = join(staging, 'removed')
+    let keepStaging = false
+    const restore = async (): Promise<void> => {
+      try {
+        await rename(removed, folder)
+      } catch {
+        // The staged folder is now the only copy: keep it and say where it is.
+        keepStaging = true
+        throw new SkillManagerError('rollback-failed', `uninstall failed and the folder could not be put back; it is kept at ${removed}`)
+      }
+    }
+    try {
+      await rename(folder, removed)
+      // An edit saved after the check but before the move is caught here, on the files actually staged.
+      if (discardEdits !== true && !await this.#matches(skill, removed)) {
+        await restore()
+        return { status: 'confirm', local: 'modified' }
+      }
+      try {
+        await writeManifest(skillDir, remaining)
+      } catch (error: unknown) {
+        await restore()
+        throw error
+      }
+      return { status: 'uninstalled' }
+    } finally {
+      // A symlink is removed as a link; its target is never followed.
+      if (!keepStaging) await rm(staging, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
+  /** Whether a folder still matches a skill's Local content hash. */
+  async #matches(skill: ManagedSkill, folder: string): Promise<boolean> {
+    try {
+      return (await hashSkillFolder(folder)).localHash === skill.localHash
+    } catch {
+      return false
+    }
+  }
+
+  /** Refuse to delete a folder that another Manifest entry also resolves to (a case alias on a case-insensitive disk). */
+  async #refuseSharedFolder(skill: ManagedSkill, skills: readonly ManagedSkill[], folder: string): Promise<void> {
+    const stat = await lstatOrUndefined(folder)
+    if (stat === undefined) return
+    for (const other of skills) {
+      if (other === skill || !sameFolder(other.folder, skill.folder)) continue
+      const otherStat = await lstatOrUndefined(join(this.#skillDir, other.folder))
+      if (otherStat !== undefined && otherStat.ino === stat.ino && otherStat.dev === stat.dev) {
+        throw new SkillManagerError('unsafe-folder', `the folder ${JSON.stringify(skill.folder)} also belongs to ${other.id}; uninstall refused`)
+      }
+    }
+  }
+
   /** @returns every Managed skill in the Manifest. */
   async managed(): Promise<ManagedList> {
     return { skills: (await readManifest(this.#skillDir)).skills }
@@ -139,11 +271,13 @@ export class SkillManager {
     const stat = await lstatOrUndefined(join(this.#skillDir, folder))
     let owner = skills.find(skill => skill.folder === folder)
     // On a case-insensitive disk another spelling may name the same entry; on a case-sensitive one it does not.
-    if (owner === undefined && stat !== undefined) {
+    if (owner === undefined) {
       for (const skill of skills) {
         if (!sameFolder(skill.folder, folder)) continue
         const other = await lstatOrUndefined(join(this.#skillDir, skill.folder))
-        if (other !== undefined && other.ino === stat.ino && other.dev === stat.dev) {
+        // Same entry; or both absent, so the alias may be the same folder deleted by hand.
+        const same = stat === undefined ? other === undefined : other !== undefined && other.ino === stat.ino && other.dev === stat.dev
+        if (same) {
           owner = skill
           break
         }
