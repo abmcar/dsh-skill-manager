@@ -4,26 +4,53 @@
  * DSH's shared `/api` channel (ADR-0002) while Connection is running.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
 // Type-only: the Host `ctx.connection` merge.
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { registerSkillManagerRoute } from './route.ts'
 import { SkillManager, resolveSkillDir } from './skill-manager.ts'
+import { createSkillsShClient } from './skills-sh/client.ts'
 
 export { ROUTE_PATH } from './protocol.ts'
 export type { SkillManagerInfo } from './protocol.ts'
 export { SkillManager, resolveSkillDir } from './skill-manager.ts'
 export { createSkillManagerRoute, registerSkillManagerRoute } from './route.ts'
+export { SkillsShError, type SkillsShErrorKind } from './skills-sh/client.ts'
 
 /** Cordis plugin name. */
 export const name = 'dsh-skill-manager'
+
+/** Plugin options, stored by DSH in the profile. */
+export interface Config {
+  /** Optional skills.sh mirror or proxy base URL; blank means the official hosts. */
+  readonly mirrorUrl: string
+}
+
+export const Config: z<Partial<Config>, Config> = z.object({
+  mirrorUrl: z.string().role('link').default('')
+    .description('Optional skills.sh mirror or proxy base URL (http or https). Leave blank to use skills.sh and www.skills.sh.'),
+})
+
+/**
+ * Build the Skill Manager for a config.
+ * @param config - validated plugin options.
+ * @param env - environment to resolve `DSH_HOME` from.
+ * @returns the manager over the DSH skill directory.
+ * @throws when the mirror URL is unusable.
+ */
+export function createSkillManager(config: Config, env: Record<string, string | undefined> = process.env): SkillManager {
+  const skillsSh = createSkillsShClient({ mirrorUrl: config.mirrorUrl })
+  return new SkillManager({ skillDir: resolveSkillDir(env), skillsSh })
+}
 
 /**
  * Register the route whenever Connection is available, so the plugin also
  * loads harmlessly in profiles without the WebUI.
  * @param ctx - Host plugin context.
+ * @param config - plugin options.
  */
-export function apply(ctx: Context): void {
-  const manager = new SkillManager({ skillDir: resolveSkillDir() })
+export function apply(ctx: Context, config: Config): void {
+  const manager = createSkillManager(config)
   ctx.inject(['connection'], (scope) => {
     // Own the route's lifetime explicitly: Connection's registry records the
     // route against its own context, so unloading this plugin must remove it.

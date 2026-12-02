@@ -19,13 +19,15 @@ Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Set
 ## Features
 
 - Shows the DSH skill directory (`$DSH_HOME/skills`, default `~/.dsh/skills`) in WebUI Settings.
-- Planned for v1.0.0 (tracked in [#1](https://github.com/abmcar/dsh-skill-manager/issues/1)): search skills on [skills.sh](https://skills.sh), install them into the DSH skill directory, and list, update and remove **managed skills** (the ones this plugin installed; other folders in the directory are left alone).
+- Searches [skills.sh](https://skills.sh) by keyword. Each result shows its name, Source, install count, description and skills.sh page link. Results from non-GitHub Sources are marked as not installable.
+- Planned for v1.0.0 (tracked in [#1](https://github.com/abmcar/dsh-skill-manager/issues/1)): install skills into the DSH skill directory, and list, update and remove **managed skills** (the ones this plugin installed; other folders in the directory are left alone).
 
 Screenshots: _TBD_.
 
 ## Notes
 
 - **skills.sh only.** skills.sh is the only data source ([ADR-0001](docs/adr/0001-skills-sh-download-api-as-only-source.md)). Only GitHub-backed skills can be installed.
+- **Network.** Requests time out and are retried with backoff (honouring `Retry-After`), alternating between `www.skills.sh` and `skills.sh`. To go through a mirror or proxy instead, set the plugin option `mirrorUrl` (an http or https base URL) in your DSH profile. The plugin's host half must run in Node, which is the normal `dsh` web profile. A host running inside the browser (the worker runtime) cannot reach skills.sh, because skills.sh sends no CORS headers. In that setup, point `mirrorUrl` at a CORS-enabled proxy.
 - **Safety.** The plugin talks to its host half through an owner-only `POST /api/skill-manager` route ([ADR-0002](docs/adr/0002-fetch-route-instead-of-rpc-channel.md)); non-owner peers are rejected by DSH. It writes only inside `$DSH_HOME/skills` and ignores per-profile home overrides ([ADR-0003](docs/adr/0003-dsh-skill-directory-ignores-provider-home-overrides.md)). Skills are third-party content: review a skill before you let an agent use it.
 
 ## Development

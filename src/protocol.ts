@@ -25,9 +25,73 @@ export function isSkillManagerInfo(value: unknown): value is SkillManagerInfo {
   return typeof value === 'object' && value !== null && typeof (value as { skillDir?: unknown }).skillDir === 'string'
 }
 
+/** Shortest search keyword skills.sh accepts. */
+export const MIN_QUERY_LENGTH = 2
+
+/** Longest search keyword the plugin forwards. */
+export const MAX_QUERY_LENGTH = 200
+
+/** One skills.sh search result. */
+export interface SearchResult {
+  /** Skill ID, `<source>/<slug>`. */
+  readonly id: string
+  /** Source: a GitHub `owner/repo`, or another kind such as a domain. */
+  readonly source: string
+  readonly slug: string
+  /** Display name (may differ from the slug). */
+  readonly name: string
+  /** Install count from the search index. */
+  readonly installs: number
+  /** Whether the Source is GitHub-backed, so skills.sh can serve a page, a description and a download. */
+  readonly installable: boolean
+  /** skills.sh page, built from the Skill ID. */
+  readonly pageUrl: string
+}
+
+/** Result of a `search` call. */
+export interface SearchResponse {
+  /** The keyword, trimmed, that was searched. */
+  readonly query: string
+  readonly results: readonly SearchResult[]
+}
+
+/** Details from a skill's skills.sh page structured data. Any field may be missing. */
+export interface SkillDescription {
+  readonly id: string
+  readonly description: string | null
+  readonly installs: number | null
+  readonly publisher: string | null
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+/**
+ * Whether a value has the shape of a {@link SearchResponse}.
+ * @param value - an untrusted `search` result value.
+ */
+export function isSearchResponse(value: unknown): value is SearchResponse {
+  if (!isObject(value) || typeof value.query !== 'string' || !Array.isArray(value.results)) return false
+  return value.results.every((result: unknown) => isObject(result)
+    && typeof result.id === 'string' && typeof result.source === 'string' && typeof result.slug === 'string'
+    && typeof result.name === 'string' && typeof result.installs === 'number'
+    && typeof result.installable === 'boolean' && typeof result.pageUrl === 'string')
+}
+
+/**
+ * Whether a value has the shape of a {@link SkillDescription}.
+ * @param value - an untrusted `describe` result value.
+ */
+export function isSkillDescription(value: unknown): value is SkillDescription {
+  const nullable = (field: unknown, type: 'string' | 'number') => field === null || typeof field === type
+  return isObject(value) && typeof value.id === 'string' && nullable(value.description, 'string')
+    && nullable(value.installs, 'number') && nullable(value.publisher, 'string')
+}
+
 /** Every method: its request payload and its success value. */
 export interface RpcMethods {
   info: { readonly request: undefined; readonly response: SkillManagerInfo }
+  search: { readonly request: { readonly query: string }; readonly response: SearchResponse }
+  describe: { readonly request: { readonly id: string }; readonly response: SkillDescription }
 }
 
 /** Name of one method. */
@@ -62,11 +126,16 @@ export function isRpcResult(body: unknown): body is RpcResult<unknown> {
   return typeof code === 'string' && typeof message === 'string'
 }
 
-/** Error codes a failed result carries. */
+/** Error codes a failed result carries. `skills-sh/*` are the network client's typed outcomes. */
 export type RpcErrorCode =
   | 'skill-manager/bad-request'
   | 'skill-manager/unknown-method'
   | 'skill-manager/internal'
+  | 'skill-manager/cancelled'
+  | 'skills-sh/network'
+  | 'skills-sh/rate-limited'
+  | 'skills-sh/not-found'
+  | 'skills-sh/bad-response'
 
 /** Failure carried by a result. */
 export interface RpcError {
