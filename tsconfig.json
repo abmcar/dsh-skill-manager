@@ -1,0 +1,6 @@
+{
+  "//": "Host program. The Host and browser halves merge different shapes into cordis' Context, so they typecheck as separate programs (as DSH does).",
+  "extends": "./tsconfig.base.json",
+  "include": ["src", "tests", "scripts", "tsdown.config.ts", "vitest.config.ts"],
+  "exclude": ["src/client", "tests/client"]
+}
