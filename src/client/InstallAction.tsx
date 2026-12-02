@@ -4,7 +4,7 @@
  * in-place failures. The Host never overwrites without the intent this
  * control sends after the user confirms.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
@@ -19,13 +19,70 @@ export interface InstallActionProps {
   readonly managed: boolean
   /** Called with the Manifest record after a successful install. */
   readonly onInstalled: (skill: ManagedSkill) => void
+  /**
+   * Where the control keeps its state, keyed by Skill ID. A list that unmounts rows (the
+   * virtual result list) passes one shared store, so an install under way, a confirmation
+   * or a failure survives the row scrolling out of view. Defaults to the control's own.
+   */
+  readonly store?: InstallStore
 }
 
-type State =
+/** State of one result's install control. */
+export type InstallState =
   | { readonly status: 'idle' }
   | { readonly status: 'installing' }
   | { readonly status: 'confirm'; readonly confirmation: InstallConfirmation }
   | { readonly status: 'failed'; readonly error: RpcError; readonly request: InstallRequest }
+
+type State = InstallState
+
+const IDLE: InstallState = { status: 'idle' }
+
+/** Install control states by Skill ID, shaped for `useSyncExternalStore`. */
+export interface InstallStore {
+  subscribe(listener: () => void): () => void
+  /** @returns every non-idle row's state; a new map after each change. */
+  snapshot(): ReadonlyMap<string, InstallState>
+  /** Set a row's state, superseding any call under way for it. */
+  set(id: string, state: InstallState): void
+  /** Start a call for a row. @returns its settler, which does nothing once a newer call or `set` took over. */
+  begin(id: string): (state: InstallState) => void
+}
+
+/** Create an empty {@link InstallStore}. */
+export function createInstallStore(): InstallStore {
+  let states: ReadonlyMap<string, InstallState> = new Map()
+  const tokens = new Map<string, symbol>()
+  const listeners = new Set<() => void>()
+  const write = (id: string, state: InstallState): void => {
+    const next = new Map(states)
+    if (state.status === 'idle') next.delete(id)
+    else next.set(id, state)
+    states = next
+    for (const listener of listeners) listener()
+  }
+  return {
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    snapshot: () => states,
+    set(id, state) {
+      tokens.delete(id)
+      write(id, state)
+    },
+    begin(id) {
+      const token = Symbol(id)
+      tokens.set(id, token)
+      write(id, { status: 'installing' })
+      return (state) => {
+        if (tokens.get(id) !== token) return
+        tokens.delete(id)
+        write(id, state)
+      }
+    },
+  }
+}
 
 /** Pick the message for a failed install. */
 function failureText(t: InstallActionProps['t'], error: RpcError): string {
@@ -57,19 +114,17 @@ const confirmedOwner = (confirmation: InstallConfirmation): string | undefined =
  * @param props - translator, Host API, the result and whether it is Managed.
  * @returns the control; nothing for a result that is not Installable.
  */
-export function InstallAction({ t, api, result, managed, onInstalled }: InstallActionProps): ReactNode {
-  const [state, setState] = useState<State>({ status: 'idle' })
-  // Only the latest install call may settle the control; unmounting drops all.
-  const current = useRef<symbol>(undefined)
-  useEffect(() => () => { current.current = undefined }, [])
+export function InstallAction({ t, api, result, managed, onInstalled, store: shared }: InstallActionProps): ReactNode {
+  const [own] = useState(createInstallStore)
+  const store = shared ?? own
+  // Only the latest install call for a row may settle it.
+  const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
+  const setState = useCallback((next: State): void => { store.set(result.id, next) }, [store, result.id])
+  // A confirmation this row already showed before it remounted (scrolled back, searched again) keeps the focus where it is.
+  const [restored] = useState(() => state.status === 'confirm' ? state.confirmation : undefined)
 
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
-    const token = Symbol(result.id)
-    current.current = token
-    setState({ status: 'installing' })
-    const settle = (next: State): void => {
-      if (current.current === token) setState(next)
-    }
+    const settle = store.begin(result.id)
     const request: InstallRequest = overwrite === undefined ? { id: result.id }
       : owner === undefined ? { id: result.id, overwrite } : { id: result.id, overwrite, owner }
     api.call('install', request).then(
@@ -88,7 +143,7 @@ export function InstallAction({ t, api, result, managed, onInstalled }: InstallA
         request,
       }),
     )
-  }, [api, result.id, onInstalled])
+  }, [api, store, result.id, onInstalled])
 
   const button = ROW_BUTTON
   // Other Sources have no download on skills.sh (ADR-0001): show why instead of a working button.
@@ -113,6 +168,7 @@ export function InstallAction({ t, api, result, managed, onInstalled }: InstallA
           cancelLabel={t('cancel')}
           onConfirm={() => install(state.confirmation.reason, confirmedOwner(state.confirmation))}
           onCancel={() => setState({ status: 'idle' })}
+          autoFocus={state.confirmation !== restored}
         />
       )}
       {state.status === 'failed' && (

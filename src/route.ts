@@ -109,8 +109,8 @@ function reply(status: number, result: RpcResult<unknown>): Response {
   return Response.json(result, { status })
 }
 
-function failure(status: number, code: RpcErrorCode, message: string): Response {
-  return reply(status, { ok: false, error: { code, message } })
+function failure(status: number, code: RpcErrorCode, message: string, retryAfterMs?: number): Response {
+  return reply(status, { ok: false, error: { code, message, ...retryAfterMs === undefined ? {} : { retryAfterMs } } })
 }
 
 async function handle(manager: SkillManager, request: Request): Promise<Response> {
@@ -146,7 +146,7 @@ async function handle(manager: SkillManager, request: Request): Promise<Response
     // this answer; finishing quietly keeps routine cancellations out of DSH's warning log.
     if (request.signal.aborted) return failure(499, 'skill-manager/cancelled', 'request cancelled by the page')
     // skills.sh failures keep their typed kind, so the page can render each one.
-    if (error instanceof SkillsShError) return failure(502, `skills-sh/${error.kind}`, error.message)
+    if (error instanceof SkillsShError) return failure(502, `skills-sh/${error.kind}`, error.message, error.retryAfterMs)
     if (error instanceof InvalidSnapshotError) return failure(502, 'skill-manager/invalid-snapshot', error.message)
     if (error instanceof SkillManagerError) return failure(SKILL_MANAGER_ERROR_STATUS[error.code], `skill-manager/${error.code}`, error.message)
     if (error instanceof ManifestError) return failure(500, 'skill-manager/manifest', error.message)

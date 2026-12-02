@@ -1,48 +1,49 @@
 /**
- * Keyword search over skills.sh, through the Host route. Results show name,
- * Source, install count and the skills.sh page link at once; descriptions
- * (and fresher install counts) fill in afterwards without blocking the list.
+ * Keyword search over skills.sh, through the Host route, built to feel instant:
  *
- * Basic behaviour for T2. T2b (#5) adds the instant-filter, per-query cache,
- * virtualized list and visible-rows-only descriptions.
+ * - A 150 ms debounce; a newer keystroke aborts the stale request, and an
+ *   answer is only ever shown for the keyword that asked for it.
+ * - While a request is pending, the rows already on screen are filtered by the
+ *   new keyword at once, then silently replaced by the answer. The list never
+ *   flashes empty between keystrokes.
+ * - Answers are cached per keyword for 5 minutes, so deleting characters or
+ *   repeating a search makes no request.
+ * - Up to 100 results render through DSH's shared virtual list
+ *   (`@tanstack/react-virtual`); descriptions load only for rows on screen
+ *   (see {@link createDescriptionLoader}).
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, type RpcError, type SearchResponse, type SearchResult, type SkillDescription } from '../protocol.ts'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, type RpcError, type SearchResponse, type SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
+import { createDescriptionLoader, isRetryable, type DescriptionLoader, type DescriptionState } from './description-loader.ts'
 import type { SkillManagerKey } from './locales.ts'
+import { sharedSearchCache, type SearchCache } from './search-cache.ts'
+
+type Translate = (key: SkillManagerKey, params?: Record<string, string | number>) => string
 
 /** Props of {@link SkillSearch}. */
 export interface SkillSearchProps {
-  readonly t: (key: SkillManagerKey, params?: Record<string, string | number>) => string
+  readonly t: Translate
   readonly api: SkillManagerApi
-  /** Pause after the last keystroke before searching. */
+  /** Pause after the last keystroke before searching. Default 150 ms. */
   readonly debounceMs?: number
-  /** Per-row action area (the install control). */
+  /** Answer cache; defaults to one shared by every search over the same `api`. */
+  readonly cache?: SearchCache
+  /** Per-result action (for example Install), shown at the end of the row's first line. */
   readonly renderAction?: (result: SearchResult) => ReactNode
 }
 
-/** Descriptions loaded on their own per result list; other rows load on request (interim until #5 loads visible rows). */
-const DESCRIBE_LIMIT = 20
+/** Estimated row height before a row is measured: a name line plus a two-line description. */
+const ROW_ESTIMATE_PX = 88
 
-/** Concurrent description requests. */
-const DESCRIBE_CONCURRENCY = 4
+/** Rows rendered beyond each edge of the viewport, for smooth scrolling. */
+const OVERSCAN_ROWS = 4
 
 /** Outcome of one search request. */
 type Outcome =
   | { readonly status: 'ready'; readonly response: SearchResponse }
   | { readonly status: 'failed'; readonly error: RpcError }
-
-type SearchState =
-  | { readonly status: 'idle' }
-  | { readonly status: 'too-short' }
-  | { readonly status: 'too-long' }
-  | { readonly status: 'loading' }
-  | Outcome
-
-type DescriptionState =
-  | { readonly status: 'loading'; readonly token: symbol; readonly signal: AbortSignal }
-  | { readonly status: 'ready'; readonly value: SkillDescription }
-  | { readonly status: 'failed' }
 
 /** A thrown call never reached skills.sh's typed outcomes: DSH refused it, or the Host answered badly. */
 const toError = (error: unknown): RpcError => ({
@@ -54,7 +55,7 @@ const toError = (error: unknown): RpcError => ({
  * Pick the message for a failed search.
  * @returns a translated sentence; the typed skills.sh outcomes each get their own.
  */
-function failureText(t: SkillSearchProps['t'], error: RpcError): string {
+function failureText(t: Translate, error: RpcError): string {
   switch (error.code) {
     case 'skills-sh/network': return t('errorNetwork')
     case 'skills-sh/rate-limited': return t('errorRateLimited')
@@ -66,118 +67,57 @@ function failureText(t: SkillSearchProps['t'], error: RpcError): string {
 /** Format an install count in the viewer's locale. */
 export const formatCount = (count: number): string => new Intl.NumberFormat().format(count)
 
-/** Run at most `limit` tasks at once; the rest wait in order. */
-function createLimiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
-  let active = 0
-  const waiting: Array<() => void> = []
-  return async <T,>(task: () => Promise<T>): Promise<T> => {
-    if (active >= limit) await new Promise<void>(resolve => waiting.push(resolve))
-    active++
-    try {
-      return await task()
-    } finally {
-      active--
-      waiting.shift()?.()
-    }
-  }
-}
-
-/** Ask the Host for one description. */
-async function requestDescription(api: SkillManagerApi, id: string, signal: AbortSignal): Promise<DescriptionState> {
-  try {
-    const reply = await api.call('describe', { id }, signal)
-    return reply.ok ? { status: 'ready', value: reply.value } : { status: 'failed' }
-  } catch {
-    return { status: 'failed' }
-  }
-}
-
 /**
- * Descriptions for the results: the first installable ones load on their own,
- * the others (and failed ones) when their row asks. At most 4 requests run at once.
- * A loaded description is kept for the page's life; a failure is retried by the
- * next search that shows the row, or by the row's retry button.
- * @returns each Skill ID's state, and a loader for one row.
+ * Filter rows by a keyword on the page, as a stand-in until skills.sh answers.
+ * @returns the rows whose name, slug or Source contains every word of the keyword.
  */
-function useDescriptions(api: SkillManagerApi, results: readonly SearchResult[]): {
-  readonly descriptions: ReadonlyMap<string, DescriptionState>
-  readonly load: (id: string) => void
-} {
-  const [descriptions, setDescriptions] = useState<ReadonlyMap<string, DescriptionState>>(new Map())
-  const [limiter] = useState(() => createLimiter(DESCRIBE_CONCURRENCY))
-  // Refs are read in effects and handlers only.
-  const known = useRef(descriptions)
-  useEffect(() => { known.current = descriptions }, [descriptions])
-  // The current result list's lifetime; row-requested loads share it, so a new search cancels them too.
-  const listSignal = useRef<AbortSignal>(undefined)
-
-  const fetchOne = useCallback((id: string, signal: AbortSignal): void => {
-    const token = Symbol(id)
-    setDescriptions(previous => new Map(previous).set(id, { status: 'loading', token, signal }))
-    void limiter(() => signal.aborted ? Promise.resolve(undefined) : requestDescription(api, id, signal)).then((state) => {
-      setDescriptions((previous) => {
-        const current = previous.get(id)
-        // A newer request for the same row owns it now.
-        if (current?.status !== 'loading' || current.token !== token) return previous
-        const next = new Map(previous)
-        if (state === undefined || signal.aborted) next.delete(id)
-        else next.set(id, state)
-        return next
-      })
-    })
-  }, [api, limiter])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    listSignal.current = controller.signal
-    for (const result of results.filter(entry => entry.installable).slice(0, DESCRIBE_LIMIT)) {
-      const state = known.current.get(result.id)
-      // A pending request whose owner was cancelled will not finish; start a fresh one.
-      const pending = state?.status === 'loading' && !state.signal.aborted
-      if (state?.status !== 'ready' && !pending) fetchOne(result.id, controller.signal)
-    }
-    return () => { controller.abort() }
-  }, [results, fetchOne])
-
-  const load = useCallback((id: string): void => {
-    const signal = listSignal.current
-    if (signal !== undefined && !signal.aborted) fetchOne(id, signal)
-  }, [fetchOne])
-
-  return { descriptions, load }
+function filterResults(results: readonly SearchResult[], keyword: string): readonly SearchResult[] {
+  const words = keyword.toLowerCase().split(/\s+/).filter(word => word !== '')
+  return results.filter((result) => {
+    const text = `${result.name} ${result.slug} ${result.source}`.toLowerCase()
+    return words.every(word => text.includes(word))
+  })
 }
 
-function ResultRow({ t, result, description, load, action }: {
-  readonly t: SkillSearchProps['t']
+function descriptionDetail(t: Translate, description: DescriptionState | undefined, retry: () => void): ReactNode {
+  const muted = { opacity: 0.6 }
+  if (description === undefined || description.status === 'loading') return <span style={muted}>{t('descriptionLoading')}</span>
+  if (description.status === 'ready') {
+    return description.value.description === null
+      ? <span style={muted}>{t('descriptionUnavailable')}</span>
+      : <span>{description.value.description}</span>
+  }
+  const reasons = {
+    'not-found': t('descriptionMissing'),
+    'rate-limited': t('descriptionRateLimited'),
+    'network': t('descriptionNetwork'),
+    'bad-response': t('descriptionBadResponse'),
+    'other': t('descriptionFailed', { message: description.message }),
+  }
+  const linkButton = { padding: 0, border: 'none', background: 'none', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }
+  return (
+    <span style={muted}>
+      {reasons[description.reason]}
+      {isRetryable(description.reason) && (
+        <>
+          {' '}
+          <button type="button" style={linkButton} onClick={retry}>{t('retry')}</button>
+        </>
+      )}
+    </span>
+  )
+}
+
+function ResultRow({ t, result, description, retry, action }: {
+  readonly t: Translate
   readonly action: ReactNode
   readonly result: SearchResult
   readonly description: DescriptionState | undefined
-  readonly load: (id: string) => void
+  readonly retry: (id: string) => void
 }): ReactNode {
   const installs = description?.status === 'ready' ? description.value.installs ?? result.installs : result.installs
-  const muted = { opacity: 0.6 }
-  const linkButton = { padding: 0, border: 'none', background: 'none', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }
-  let detail: ReactNode
-  if (!result.installable) {
-    detail = <span style={muted}>{t('notInstallable')}</span>
-  } else if (description === undefined) {
-    detail = <button type="button" style={linkButton} onClick={() => load(result.id)}>{t('loadDescription')}</button>
-  } else if (description.status === 'loading') {
-    detail = <span style={muted}>{t('descriptionLoading')}</span>
-  } else if (description.status === 'failed') {
-    detail = (
-      <span style={muted}>
-        {t('descriptionFailed')}{' '}
-        <button type="button" style={linkButton} onClick={() => load(result.id)}>{t('retry')}</button>
-      </span>
-    )
-  } else if (description.value.description === null) {
-    detail = <span style={muted}>{t('descriptionUnavailable')}</span>
-  } else {
-    detail = <span>{description.value.description}</span>
-  }
   return (
-    <li aria-label={result.id} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 0', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
+    <>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         {/* Only Installable skills have a skills.sh page (ADR-0001). */}
         {result.installable
@@ -187,33 +127,124 @@ function ResultRow({ t, result, description, load, action }: {
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installs', { count: formatCount(installs) })}</span>
         {action}
       </div>
-      <div style={{ fontSize: 13 }}>{detail}</div>
-    </li>
+      <div style={{ fontSize: 13 }}>
+        {result.installable
+          ? descriptionDetail(t, description, () => retry(result.id))
+          : <span style={{ opacity: 0.6 }}>{t('notInstallable')}</span>}
+      </div>
+    </>
+  )
+}
+
+/** The result rows, virtualized; tells the loader which installable rows are on screen once scrolling stops. */
+function ResultList({ t, results, keyword, busy, loader, renderAction }: {
+  readonly t: Translate
+  readonly renderAction: SkillSearchProps['renderAction']
+  readonly results: readonly SearchResult[]
+  /** The keyword the list stands for; a new one scrolls back to the top. */
+  readonly keyword: string
+  /** The rows are a local stand-in while the answer is pending. */
+  readonly busy: boolean
+  readonly loader: DescriptionLoader
+}): ReactNode {
+  const viewport = useRef<HTMLDivElement>(null)
+  const descriptions = useSyncExternalStore(loader.subscribe, loader.snapshot)
+  // DSH's own lists use this hook the same way; the plugin is not compiled by the React Compiler.
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: results.length,
+    getScrollElement: () => viewport.current,
+    estimateSize: () => ROW_ESTIMATE_PX,
+    overscan: OVERSCAN_ROWS,
+    getItemKey: index => results[index]?.id ?? index,
+  })
+
+  useEffect(() => { virtualizer.scrollToOffset(0) }, [virtualizer, keyword])
+
+  // The rows actually on screen (overscan excluded). Reading the items first brings the range up to
+  // date with this render's measurements. While a scroll is under way, rows that left the screen
+  // are dropped but nothing new starts until it settles.
+  const items = virtualizer.getVirtualItems()
+  const { range, isScrolling } = virtualizer
+  const onScreen = range === null
+    ? ''
+    : results.slice(range.startIndex, range.endIndex + 1).filter(result => result.installable).map(result => result.id).join('\n')
+  useEffect(() => {
+    loader.show(onScreen === '' ? [] : onScreen.split('\n'), { defer: isScrolling })
+  }, [loader, onScreen, isScrolling])
+  // A list that goes away (cleared keyword, failed search) shows no rows.
+  useEffect(() => () => { loader.show([]) }, [loader])
+
+  return (
+    <div
+      ref={viewport}
+      data-results-viewport=""
+      style={{ maxHeight: 'min(60vh, 480px)', overflowY: 'auto', opacity: busy ? 0.7 : 1, transition: 'opacity 120ms' }}
+    >
+      <ul
+        aria-label={t('resultsLabel')}
+        aria-busy={busy}
+        style={{ listStyle: 'none', margin: 0, padding: 0, position: 'relative', height: virtualizer.getTotalSize() }}
+      >
+        {items.map((item) => {
+          const result = results[item.index]!
+          return (
+            <li
+              key={item.key}
+              aria-label={result.id}
+              data-index={item.index}
+              ref={virtualizer.measureElement}
+              aria-setsize={results.length}
+              aria-posinset={item.index + 1}
+              style={{
+                position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)`,
+                display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 0', boxSizing: 'border-box',
+                borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
+              }}
+            >
+              <ResultRow t={t} result={result} description={descriptions.get(result.id)} retry={loader.retry} action={renderAction?.(result)} />
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
 /**
  * Render the search box and its results.
- * @param props - translator, Host API and debounce.
+ * @param props - translator, Host API, debounce and cache.
  * @returns the search section.
  */
-export function SkillSearch({ t, api, debounceMs = 250, renderAction }: SkillSearchProps): ReactNode {
+export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, renderAction }: SkillSearchProps): ReactNode {
+  const cache = useMemo(() => cacheProp ?? sharedSearchCache(api), [api, cacheProp])
+  const loader = useMemo(() => createDescriptionLoader(api), [api])
+  useEffect(() => () => { loader.stop() }, [loader])
+
   const [input, setInput] = useState('')
   const [attempt, setAttempt] = useState(0)
-  // The outcome remembers which request (keyword and attempt) produced it; any other request shows as loading.
+  // The outcome remembers which request (keyword and attempt) produced it; any other request is pending.
   const [settled, setSettled] = useState<{ readonly key: string; readonly outcome: Outcome }>()
+  // The last answer on screen, which a pending keyword filters in the meantime.
+  const [shown, setShown] = useState<SearchResponse>()
   const keyword = input.trim()
   const searchable = keyword.length >= MIN_QUERY_LENGTH && keyword.length <= MAX_QUERY_LENGTH
   const key = `${attempt}\n${keyword}`
   const retry = useCallback(() => { setAttempt(value => value + 1) }, [])
+  const cached = searchable ? cache.get(keyword) : undefined
+  const hit = cached !== undefined
 
   useEffect(() => {
-    if (!searchable) return
+    if (!searchable || hit) return
     const controller = new AbortController()
     const settle = (outcome: Outcome): void => {
-      if (!controller.signal.aborted) setSettled({ key, outcome })
+      if (controller.signal.aborted) return
+      if (outcome.status === 'ready') cache.set(keyword, outcome.response)
+      setSettled({ key, outcome })
     }
     const timer = setTimeout(() => {
+      // An earlier failure for this keyword is stale once a new request for it starts.
+      setSettled(previous => previous?.key === key ? undefined : previous)
       api.call('search', { query: keyword }, controller.signal).then(
         reply => settle(reply.ok ? { status: 'ready', response: reply.value } : { status: 'failed', error: reply.error }),
         (error: unknown) => settle({ status: 'failed', error: toError(error) }),
@@ -223,16 +254,43 @@ export function SkillSearch({ t, api, debounceMs = 250, renderAction }: SkillSea
       clearTimeout(timer)
       controller.abort()
     }
-  }, [api, key, keyword, searchable, debounceMs])
+  }, [api, cache, key, keyword, searchable, hit, debounceMs])
 
-  let state: SearchState
-  if (keyword === '') state = { status: 'idle' }
-  else if (keyword.length < MIN_QUERY_LENGTH) state = { status: 'too-short' }
-  else if (!searchable) state = { status: 'too-long' }
-  else state = settled?.key === key ? settled.outcome : { status: 'loading' }
+  // A successful answer comes only from the cache, so an expired one shows as pending again.
+  let outcome: Outcome | undefined
+  if (hit) outcome = { status: 'ready', response: cached }
+  else if (searchable && settled?.key === key && settled.outcome.status === 'failed') outcome = settled.outcome
+  const answer = outcome?.status === 'ready' ? outcome.response : undefined
 
-  const results = state.status === 'ready' ? state.response.results : EMPTY
-  const { descriptions, load } = useDescriptions(api, results)
+  // Remember the answer on screen during render (React's adjust-state-on-change pattern), not in an effect.
+  if (answer !== undefined && answer !== shown) setShown(answer)
+  // A cleared box starts over: the next keyword has no earlier rows to stand in.
+  else if (keyword === '' && shown !== undefined) setShown(undefined)
+
+  // Each answer from skills.sh (not from the cache) gives failed descriptions another try.
+  useEffect(() => {
+    if (settled?.outcome.status === 'ready') loader.retryFailures()
+  }, [loader, settled])
+
+  // While pending: the earlier rows that match the new keyword. When none do, the rows last
+  // shown that way stay (dimmed), so the list never blinks empty and rows already filtered
+  // out do not come back.
+  const standIn = searchable && outcome === undefined && shown !== undefined && shown.results.length > 0 ? shown : undefined
+  const matching = useMemo(() => standIn === undefined ? undefined : filterResults(standIn.results, keyword), [standIn, keyword])
+  const [narrowed, setNarrowed] = useState<{ readonly base: SearchResponse; readonly rows: readonly SearchResult[] }>()
+  if (standIn !== undefined && matching !== undefined && matching.length > 0 && narrowed?.rows !== matching) {
+    setNarrowed({ base: standIn, rows: matching })
+  } else if (answer !== undefined && narrowed !== undefined) {
+    // A full answer on screen: the next refinement narrows from all of it.
+    setNarrowed(undefined)
+  }
+  let interim: readonly SearchResult[] | undefined
+  if (standIn !== undefined && matching !== undefined) {
+    interim = matching.length > 0 ? matching : narrowed?.base === standIn ? narrowed.rows : standIn.results
+  }
+
+  const rows = answer?.results ?? interim
+  const pending = searchable && outcome === undefined
 
   return (
     <section aria-labelledby="skill-search-title" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -245,28 +303,22 @@ export function SkillSearch({ t, api, debounceMs = 250, renderAction }: SkillSea
         aria-label={t('searchLabel')}
         style={{ padding: '6px 8px', font: 'inherit' }}
       />
-      {state.status === 'idle' && <p style={{ margin: 0, opacity: 0.7 }}>{t('searchHint')}</p>}
-      {state.status === 'too-short' && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooShort')}</p>}
-      {state.status === 'too-long' && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooLong', { max: MAX_QUERY_LENGTH })}</p>}
-      {state.status === 'loading' && <p role="status" style={{ margin: 0 }}>{t('searching')}</p>}
-      {state.status === 'failed' && (
+      {keyword === '' && <p style={{ margin: 0, opacity: 0.7 }}>{t('searchHint')}</p>}
+      {keyword !== '' && keyword.length < MIN_QUERY_LENGTH && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooShort')}</p>}
+      {keyword.length > MAX_QUERY_LENGTH && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooLong', { max: MAX_QUERY_LENGTH })}</p>}
+      {pending && <p role="status" style={{ margin: 0, fontSize: rows === undefined ? undefined : 12, opacity: rows === undefined ? 1 : 0.7 }}>{t('searching')}</p>}
+      {outcome?.status === 'failed' && (
         <div role="alert">
-          <p style={{ margin: 0 }}>{failureText(t, state.error)}</p>
+          <p style={{ margin: 0 }}>{failureText(t, outcome.error)}</p>
           <button type="button" onClick={retry}>{t('retry')}</button>
         </div>
       )}
-      {state.status === 'ready' && state.response.results.length === 0 && (
-        <p style={{ margin: 0 }}>{t('noResults', { query: state.response.query })}</p>
+      {answer !== undefined && answer.results.length === 0 && (
+        <p style={{ margin: 0 }}>{t('noResults', { query: answer.query })}</p>
       )}
-      {state.status === 'ready' && state.response.results.length > 0 && (
-        <ul aria-label={t('resultsLabel')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {state.response.results.map(result => (
-            <ResultRow key={result.id} t={t} result={result} description={descriptions.get(result.id)} load={load} action={renderAction?.(result)} />
-          ))}
-        </ul>
+      {rows !== undefined && rows.length > 0 && (
+        <ResultList t={t} results={rows} keyword={keyword} busy={answer === undefined} loader={loader} renderAction={renderAction} />
       )}
     </section>
   )
 }
-
-const EMPTY: readonly SearchResult[] = []

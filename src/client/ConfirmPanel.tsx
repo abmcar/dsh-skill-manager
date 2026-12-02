@@ -16,6 +16,8 @@ export interface ConfirmPanelProps {
   readonly cancelLabel: string
   readonly onConfirm: () => void
   readonly onCancel: () => void
+  /** Move focus to Cancel on mount. Default true; false for a confirmation restored on a remounted row. */
+  readonly autoFocus?: boolean
 }
 
 /**
@@ -23,7 +25,7 @@ export interface ConfirmPanelProps {
  * @param props - copy and the two outcomes.
  * @returns an inline `alertdialog`.
  */
-export function ConfirmPanel({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel }: ConfirmPanelProps): ReactNode {
+export function ConfirmPanel({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel, autoFocus = true }: ConfirmPanelProps): ReactNode {
   const messageId = useId()
   return (
     <div
@@ -37,7 +39,7 @@ export function ConfirmPanel({ title, message, confirmLabel, cancelLabel, onConf
       <span style={{ display: 'inline-flex', gap: 6 }}>
         <button type="button" style={ROW_BUTTON} onClick={onConfirm}>{confirmLabel}</button>
         {/* Focus starts on the safe choice. */}
-        <button type="button" style={ROW_BUTTON} autoFocus onClick={onCancel}>{cancelLabel}</button>
+        <button type="button" style={ROW_BUTTON} autoFocus={autoFocus} onClick={onCancel}>{cancelLabel}</button>
       </span>
     </div>
   )

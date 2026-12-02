@@ -157,6 +157,70 @@ describe('skills.sh network client: rate limiting', () => {
   })
 })
 
+describe('skills.sh network client: shared cooldown', () => {
+  it('holds back every later call until a 429\'s Retry-After has passed', async () => {
+    const fake = fakeSkillsSh(json({}, 429, { 'retry-after': '10' }), json({ ok: 1 }))
+    const client = createSkillsShClient(fake.options({ maxAttempts: 1, now: () => 0 }))
+    expect((await failure(client.getJson('/api/a'))).kind).toBe('rate-limited')
+    // Another call (another description) waits out the same cooldown before reaching skills.sh.
+    expect(await client.getJson('/api/b')).toEqual({ ok: 1 })
+    expect(fake.sleeps).toEqual([10_000])
+  })
+
+  it('checks the cooldown again when another call extends it during the wait', async () => {
+    const fake = fakeSkillsSh(json({}, 429, { 'retry-after': '1' }), json({}, 429, { 'retry-after': '20' }))
+    let sleeps = 0
+    const client = createSkillsShClient(fake.options({
+      maxAttempts: 1,
+      maxRetryAfterMs: 10_000,
+      now: () => 0,
+      // While the second call waits, a third one is rate-limited for longer.
+      sleep: async () => {
+        if (sleeps++ === 0) await client.getJson('/api/c').catch(() => {})
+      },
+    }))
+    await failure(client.getJson('/api/a'))
+    const error = await failure(client.getJson('/api/b'))
+    expect(error).toMatchObject({ kind: 'rate-limited', retryAfterMs: 20_000 })
+    expect(fake.urls.map(url => new URL(url).pathname)).toEqual(['/api/a', '/api/c'])
+  })
+
+  it('ignores a Retry-After too large to represent', async () => {
+    const fake = fakeSkillsSh(json({}, 429, { 'retry-after': '9'.repeat(400) }), json({ ok: 1 }))
+    const client = createSkillsShClient(fake.options({ maxAttempts: 1, now: () => 0 }))
+    await failure(client.getJson('/api/a'))
+    // No permanent cooldown: the next call reaches skills.sh.
+    expect(await client.getJson('/api/b')).toEqual({ ok: 1 })
+  })
+
+  it('holds back a redirect hop while another call\'s cooldown runs', async () => {
+    let rateLimit = async (): Promise<void> => {}
+    const fake = fakeSkillsSh(
+      async () => {
+        // While this request is answered, another call is rate-limited for a minute.
+        await rateLimit()
+        return new Response(null, { status: 308, headers: { location: 'https://www.skills.sh/a/b/c' } })
+      },
+      json({}, 429, { 'retry-after': '60' }),
+    )
+    const client = createSkillsShClient(fake.options({ now: () => 0 }))
+    rateLimit = async () => { await failure(client.getJson('/api/other')) }
+    const error = await failure(client.getHtml('/a/b/c'))
+    expect(error).toMatchObject({ kind: 'rate-limited', retryAfterMs: 60_000 })
+    // The redirected GET never went out.
+    expect(fake.urls).toHaveLength(2)
+  })
+
+  it('fails later calls at once while a cooldown longer than the cap runs', async () => {
+    const fake = fakeSkillsSh(json({}, 429, { 'retry-after': '3600' }))
+    const client = createSkillsShClient(fake.options({ maxRetryAfterMs: 10_000, now: () => 0 }))
+    await failure(client.getJson('/api/a'))
+    const error = await failure(client.getJson('/api/b'))
+    expect(error).toMatchObject({ kind: 'rate-limited', retryAfterMs: 3_600_000 })
+    expect(fake.urls).toHaveLength(1)
+  })
+})
+
 describe('skills.sh network client: pages', () => {
   it('refuses a page request answered with JSON', async () => {
     const fake = fakeSkillsSh(json({ error: 'proxy says no' }))

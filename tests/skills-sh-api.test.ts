@@ -184,6 +184,35 @@ describe('describeSkill', () => {
     expect((error as SkillsShError).kind).toBe('not-found')
   })
 
+  it('maps skills.sh\'s 200 placeholder for an unknown skill to not-found', async () => {
+    // skills.sh answers 200 for any owner/repo/slug; an unknown one is a noindex shell without the app data.
+    const site = fakeSite({
+      [`/${ID}`]: () => new Response(
+        '<html><head><meta name="robots" content="noindex, follow"/><script type="application/ld+json">{"@type":"WebSite"}</script></head>'
+        + '<body><p class="mb-3 font-mono">404</p><h1 class="text-3xl">slug<!-- --> isn’t available in this repository.</h1></body></html>',
+        { headers: { 'content-type': 'text/html' } },
+      ),
+    })
+    const error = await describeSkill(site.client, ID).catch((caught: unknown) => caught)
+    expect((error as SkillsShError).kind).toBe('not-found')
+  })
+
+  it('reads the robots tag whatever its attribute order', async () => {
+    const site = fakeSite({
+      [`/${ID}`]: () => new Response('<meta content="noindex" name="robots"><p>404</p><h1>x isn’t available in this repository.</h1>', { headers: { 'content-type': 'text/html' } }),
+    })
+    const error = await describeSkill(site.client, ID).catch((caught: unknown) => caught)
+    expect((error as SkillsShError).kind).toBe('not-found')
+  })
+
+  it('does not take any noindex page without structured data for a missing skill', async () => {
+    // A mirror's interstitial, or a real page that lost its JSON-LD: retryable, not "no such skill".
+    const site = fakeSite({
+      [`/${ID}`]: () => new Response('<meta name="robots" content="noindex"><p>Checking your browser…</p><!-- <p>404</p> -->', { headers: { 'content-type': 'text/html' } }),
+    })
+    expect(await describeSkill(site.client, ID)).toMatchObject({ description: null })
+  })
+
   it('never requests a Skill ID that is not Installable', async () => {
     const site = fakeSite({})
     await expect(describeSkill(site.client, 'mintlify.com/mintlify')).rejects.toThrow(/not installable/)
