@@ -32,7 +32,6 @@ try {
   rmSync('lib', { recursive: true, force: true })
   if (hadLib) cpSync(backup, 'lib', { recursive: true })
   console.error('check:build: the build failed; lib/ was restored to its previous contents.')
-  process.exitCode = 1
   throw error
 } finally {
   rmSync(backup, { recursive: true, force: true })

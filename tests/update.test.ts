@@ -219,8 +219,7 @@ describe('update races and tampering', () => {
 
   it('does not hold up other writes while an update downloads', async () => {
     const { manager: skills, catalog } = await installed()
-    let release: () => void = () => {}
-    const gate = new Promise<void>(resolve => { release = resolve })
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>()
     catalog['anthropics/skills/pdf'] = (() => gate.then(() => Response.json(pdf2))) as never
     const update = skills.update({ id: 'anthropics/skills/pdf', confirmed: true })
     // The uninstall finishes while the update's download is still pending.
@@ -233,8 +232,7 @@ describe('update races and tampering', () => {
 
   it('does not bring back a skill uninstalled while its update downloaded', async () => {
     const { manager: skills, catalog, urls } = await installed()
-    let release: () => void = () => {}
-    const gate = new Promise<void>(resolve => { release = resolve })
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>()
     catalog['anthropics/skills/pdf'] = (() => gate.then(() => Response.json(pdf2))) as never
     const before = urls.length
     const update = skills.update({ id: 'anthropics/skills/pdf', confirmed: true })
