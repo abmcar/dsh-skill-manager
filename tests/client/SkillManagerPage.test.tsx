@@ -1,18 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { en, type SkillManagerKey } from '../../src/client/locales.ts'
 import type { SkillManagerApi } from '../../src/client/api-client.ts'
 import { SkillManagerPage } from '../../src/client/SkillManagerPage.tsx'
+import { ROW_HEIGHT, useFakeLayout } from './layout.ts'
 
 afterEach(cleanup)
+useFakeLayout()
 
 function t(key: SkillManagerKey, params?: Record<string, string | number>): string {
   return en[key].replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ''))
 }
 
+/** Answers `info` calls in order; the Managed list is empty. */
 function fakeApi(...results: Array<Awaited<ReturnType<SkillManagerApi['call']>> | Error>): SkillManagerApi {
-  const call = vi.fn<() => Promise<unknown>>(async () => {
+  const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+    if (method === 'managed') return { ok: true, value: { skills: [] } }
     const next = results.shift()
     if (next === undefined) throw new Error('unexpected call')
     if (next instanceof Error) throw next
@@ -42,5 +46,122 @@ describe('SkillManagerPage', () => {
   it('shows a transport failure instead of hanging on loading', async () => {
     render(<SkillManagerPage t={t} api={fakeApi(new Error('HTTP 502'))} />)
     expect((await screen.findByRole('alert')).textContent).toContain('HTTP 502')
+  })
+})
+
+describe('SkillManagerPage installed markers', () => {
+  const skill = {
+    id: 'anthropics/skills/pdf', source: 'anthropics/skills', folder: 'pdf', snapshotHash: 's', localHash: 'l', files: {},
+    installedAt: '2026-12-02T12:00:00.000Z', updatedAt: '2026-12-02T12:00:00.000Z',
+  }
+  const row = (id: string) => ({ id, source: id.split('/').slice(0, 2).join('/'), slug: id.split('/')[2] ?? '', name: id, installs: 1, installable: true, pageUrl: `https://skills.sh/${id}` })
+
+  it('marks results that are already Managed skills, and marks new installs at once', async () => {
+    // A fake Host whose Manifest follows installs; installing docx displaces nothing here.
+    const manifest = [skill]
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [...manifest] } }
+        case 'search': return { ok: true, value: { query: 'pdf', results: [row('anthropics/skills/pdf'), row('other/repo/docx')] } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': {
+          const record = { ...skill, id: 'other/repo/docx', folder: 'docx' }
+          manifest.push(record)
+          return { ok: true, value: { status: 'installed', skill: record } }
+        }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
+    const pdf = await screen.findByRole('listitem', { name: 'anthropics/skills/pdf' })
+    expect(within(pdf).getByText('Installed')).toBeTruthy()
+    const docx = screen.getByRole('listitem', { name: 'other/repo/docx' })
+    expect(within(docx).queryByText('Installed')).toBeNull()
+
+    fireEvent.click(within(docx).getByRole('button', { name: 'Install' }))
+    expect(await within(docx).findByText('Installed')).toBeTruthy()
+    // The page reloads the Manifest after an install, so it stays in step with the Host.
+    await vi.waitFor(() => expect(call.mock.calls.filter(([method]) => method === 'managed')).toHaveLength(2))
+    expect(within(screen.getByRole('listitem', { name: 'other/repo/docx' })).getByText('Installed')).toBeTruthy()
+  })
+
+  it('keeps an install under way when its row scrolls out of view and back', async () => {
+    const results = Array.from({ length: 40 }, (_, index) => row(`o/r/s${index}`))
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'search': return { ok: true, value: { query: 'ss', results } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': return new Promise(() => {})
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
+    const first = await screen.findByRole('listitem', { name: 'o/r/s0' })
+    fireEvent.click(within(first).getByRole('button', { name: 'Install' }))
+    expect(within(first).getByRole('button', { name: en.installing })).toBeTruthy()
+    const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
+    viewport.scrollTop = 30 * ROW_HEIGHT
+    fireEvent.scroll(viewport)
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'o/r/s0' })).toBeNull())
+    viewport.scrollTop = 0
+    fireEvent.scroll(viewport)
+    const back = await screen.findByRole('listitem', { name: 'o/r/s0' })
+    expect(within(back).getByRole('button', { name: en.installing })).toBeTruthy()
+    expect(call.mock.calls.filter(([method]) => method === 'install')).toHaveLength(1)
+  })
+
+  it('drops the marker of a Managed skill displaced by a Conflict', async () => {
+    let manifest = [skill]
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [...manifest] } }
+        case 'search': return { ok: true, value: { query: 'pdf', results: [row('anthropics/skills/pdf'), row('openai/skills/pdf')] } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': {
+          const record = { ...skill, id: 'openai/skills/pdf' }
+          manifest = [record]
+          return { ok: true, value: { status: 'installed', skill: record } }
+        }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
+    const anthropic = await screen.findByRole('listitem', { name: 'anthropics/skills/pdf' })
+    expect(within(anthropic).getByText('Installed')).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByRole('button', { name: 'Install' }))
+    await vi.waitFor(() => expect(within(screen.getByRole('listitem', { name: 'anthropics/skills/pdf' })).queryByText('Installed')).toBeNull())
+    expect(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByText('Installed')).toBeTruthy()
+  })
+})
+
+describe('SkillManagerPage tabs', () => {
+  it('switches to the Installed tab, which lists Managed skills, and keeps the search when switching back', async () => {
+    const managedSkill = {
+      id: 'a/b/pdf', source: 'a/b', folder: 'pdf', snapshotHash: 's', localHash: 'l', files: {},
+      installedAt: '2026-12-02T12:00:00.000Z', updatedAt: '2026-12-02T12:00:00.000Z',
+    }
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [managedSkill] } }
+        case 'list': return { ok: true, value: { skills: [{ skill: managedSkill, local: 'modified', remote: null }] } }
+        case 'search': return { ok: true, value: { query: 'pd', results: [] } }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pd' } })
+    fireEvent.click(screen.getByRole('tab', { name: en.tabInstalled }))
+    const row = await screen.findByRole('listitem', { name: 'a/b/pdf' })
+    expect(row.textContent).toContain(en.stateModified)
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSearch }))
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('pd')
   })
 })

@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { en, zh, type SkillManagerKey } from './locales.ts'
 import { createSkillManagerApi } from './api-client.ts'
 import { SkillManagerIcon } from './SkillManagerIcon.tsx'
+import { createUpdateBadge } from './update-badge.ts'
 import { SkillManagerPage } from './SkillManagerPage.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -37,17 +38,20 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'skill-manager: dictionaries')
   const t = ctx.locale.bind(NS)
   const api = createSkillManagerApi()
+  // One shared update count for the nav icon and the page.
+  const badge = createUpdateBadge(api)
+  const Icon = (props: { readonly size: number }) => <SkillManagerIcon size={props.size} badge={badge} />
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: SECTION_ID,
     order: 60,
     label: () => t('nav'),
     locale: NS,
-    inject: () => ({ api }),
+    inject: () => ({ api, badge }),
   }, SkillManagerPage))
   // The icon entry's id must equal the section id.
   ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
     name: 'settings.section.icon',
     id: SECTION_ID,
-  }, SkillManagerIcon))
+  }, Icon))
 }

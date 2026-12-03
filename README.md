@@ -1,47 +1,47 @@
 # dsh-skill-manager
 
-A DSH WebUI plugin that finds skills on [skills.sh](https://skills.sh) and manages the ones installed in the DSH skill directory.
-
-It adds a **Skill Manager** (技能管理) section to the WebUI Settings screen.
-
-## Requirements
-
-- DSH `>=0.2.2-rc.5 <0.3.0`
-- Node.js `>=24.9.0`
-
 ## Install
 
 ```bash
-dsh plugin --profile <profile> add <path-or-git-url-of-this-repo>
+dsh plugin --profile web add https://github.com/abmcar/dsh-skill-manager/releases/latest/download/dsh-skill-manager.tgz
 ```
 
-The built output in `lib/` is committed, so installing from a checkout or a Git URL needs no build step.
+You can also install straight from the repository (the built `lib/` is committed, so no build step runs):
 
-## Where skills go
+```bash
+dsh plugin --profile web add github:abmcar/dsh-skill-manager
+```
 
-The plugin manages one directory, the **DSH skill directory**: `$DSH_HOME/skills`, or `~/.dsh/skills` when `DSH_HOME` is unset. The Settings page shows the resolved path.
+`releases/latest` always points at the newest release. To pin a profile to one version (so a later restore from its lockfile gets the same bytes), use `https://github.com/abmcar/dsh-skill-manager/releases/download/vX.Y.Z/dsh-skill-manager.tgz` instead.
 
-### Known limitation: provider `dshHome` overrides are not followed
+Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Settings → Skill Manager (技能管理).
 
-DSH's filesystem skill provider (`skill-filesystem`) accepts a per-profile `dshHome` option. If a profile sets it, DSH scans `<that dshHome>/skills` instead. The Skill Manager ignores that override and keeps using `$DSH_HOME/skills`, so skills it installs will not be loaded by that profile. Set `DSH_HOME` instead of the provider option if you need a different location. See [ADR-0003](docs/adr/0003-dsh-skill-directory-ignores-provider-home-overrides.md).
+## Features
 
-## Security
+- Shows the DSH skill directory (`$DSH_HOME/skills`, default `~/.dsh/skills`) in WebUI Settings.
+- Searches [skills.sh](https://skills.sh) by keyword. Each result shows its name, Source, install count, description and skills.sh page link. Results from non-GitHub Sources are marked as not installable.
+- Planned for v1.0.0 (tracked in [#1](https://github.com/abmcar/dsh-skill-manager/issues/1)): install skills into the DSH skill directory, and list, update and remove **managed skills** (the ones this plugin installed; other folders in the directory are left alone).
 
-The Host half serves the page over one exact `POST /api/skill-manager` route. DSH admits only the owner to exact `/api` routes, so other peers get HTTP 403 before the route runs. See [ADR-0002](docs/adr/0002-fetch-route-instead-of-rpc-channel.md).
+Screenshots: _TBD_.
+
+## Notes
+
+- **skills.sh only.** skills.sh is the only data source ([ADR-0001](docs/adr/0001-skills-sh-download-api-as-only-source.md)). Only GitHub-backed skills can be installed.
+- **Network.** Requests time out and are retried with backoff (honouring `Retry-After`), alternating between `www.skills.sh` and `skills.sh`. To go through a mirror or proxy instead, set the plugin option `mirrorUrl` (an http or https base URL) in your DSH profile. The plugin's host half must run in Node, which is the normal `dsh` web profile. A host running inside the browser (the worker runtime) cannot reach skills.sh, because skills.sh sends no CORS headers. In that setup, point `mirrorUrl` at a CORS-enabled proxy.
+- **Safety.** The plugin talks to its host half through an owner-only `POST /api/skill-manager` route ([ADR-0002](docs/adr/0002-fetch-route-instead-of-rpc-channel.md)); non-owner peers are rejected by DSH. It writes only inside `$DSH_HOME/skills` and ignores per-profile home overrides ([ADR-0003](docs/adr/0003-dsh-skill-directory-ignores-provider-home-overrides.md)). Skills are third-party content: review a skill before you let an agent use it.
+- **Provider `dshHome` overrides are not followed.** DSH's filesystem skill provider (`skill-filesystem`) accepts a per-profile `dshHome` option; a profile that sets it makes DSH scan `<that dshHome>/skills` instead. The Skill Manager keeps using `$DSH_HOME/skills`, so skills it installs are not loaded by that profile. Set `DSH_HOME` instead of the provider option if you need a different location ([ADR-0003](docs/adr/0003-dsh-skill-directory-ignores-provider-home-overrides.md)).
 
 ## Development
 
 ```bash
 pnpm install
-pnpm build        # lib/index.js (Host) and lib/client.js (browser)
+pnpm build        # tsdown → lib/ (commit the result)
 pnpm typecheck
 pnpm lint
 pnpm test
-pnpm check:build  # fails when the committed lib/ differs from a fresh build
+pnpm check:build  # committed lib/ must match a fresh build
 ```
 
-Commit `lib/` together with any change under `src/`.
+Releasing: bump `version` in `package.json`, then push a `v<version>` tag. The Release workflow builds, checks and attaches `dsh-skill-manager.tgz` to a GitHub Release.
 
-## License
-
-MIT
+Spec: [#1](https://github.com/abmcar/dsh-skill-manager/issues/1). Domain terms: [GLOSSARY.md](GLOSSARY.md). Decisions: [docs/adr](docs/adr).
