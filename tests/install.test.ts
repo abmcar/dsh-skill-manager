@@ -277,7 +277,10 @@ describe('managed', () => {
   it('serializes concurrent installs of the same skill', async () => {
     const { manager: skills } = manager({ 'anthropics/skills/pdf': pdf })
     const results = await Promise.all([skills.install({ id: 'anthropics/skills/pdf' }), skills.install({ id: 'anthropics/skills/pdf' })])
-    expect(results.map(result => result.status)).toEqual(['installed', 'confirm'])
+    // Both download at once; whichever reaches the swap first installs, and the other must ask before reinstalling.
+    expect(results.map(result => result.status).sort()).toEqual(['confirm', 'installed'])
+    expect(results.find(result => result.status === 'confirm')).toEqual({ status: 'confirm', reason: 'reinstall', folder: 'pdf' })
+    expect(await entries()).toEqual([MANIFEST_FILE, 'pdf'])
   })
 })
 
