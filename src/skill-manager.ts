@@ -55,6 +55,17 @@ async function lstatOrUndefined(path: string): Promise<Stats | undefined> {
 
 const sameFolder = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
+/** @returns the Manifest entry for a Skill ID; throws `not-managed` when there is none. */
+function managedSkill(skills: readonly ManagedSkill[], id: string): ManagedSkill {
+  const skill = skills.find(entry => entry.id === id)
+  if (skill === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
+  return skill
+}
+
+/** The error for a Manifest entry whose folder fails {@link SkillManager}'s safety check. */
+const unsafeEntry = (skill: ManagedSkill): SkillManagerError =>
+  new SkillManagerError('unsafe-folder', `the Manifest entry for ${skill.id} names the folder ${JSON.stringify(skill.folder)}, which Skill Manager will not touch`)
+
 /**
  * Resolve the DSH skill directory: `resolveDshHome()` plus `/skills`, which
  * DSH's default skill provider configuration scans. Per-profile
@@ -192,22 +203,14 @@ export class SkillManager {
   async #uninstall({ id, confirmed, discardEdits, recordOnly }: UninstallRequest): Promise<UninstallResult> {
     const skillDir = this.#skillDir
     const { skills } = await readManifest(skillDir)
-    const skill = skills.find(entry => entry.id === id)
-    if (skill === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
+    const skill = managedSkill(skills, id)
     const folder = this.#folderOf(skill)
+    // A tampered or non-Installable record can still lose its entry (Remove record); its folder is never touched.
+    if (folder === undefined && recordOnly !== true) throw unsafeEntry(skill)
     const remaining = skills.filter(entry => entry !== skill)
-    if (folder === undefined) {
-      // A tampered or non-Installable record can still lose its entry; its folder is never touched.
-      if (recordOnly !== true) {
-        throw new SkillManagerError('unsafe-folder', `the Manifest entry for ${id} names the folder ${JSON.stringify(skill.folder)}, which Skill Manager will not touch`)
-      }
+    const local = folder === undefined ? 'missing' : await this.#localState(skill)
+    if (folder === undefined || local === 'missing') {
       if (confirmed !== true) return { status: 'confirm', local: 'missing' }
-      await writeManifest(skillDir, remaining)
-      return { status: 'uninstalled' }
-    }
-    const local = await this.#localState(skill)
-    if (local === 'missing') {
-      if (confirmed !== true) return { status: 'confirm', local }
       await writeManifest(skillDir, remaining)
       return { status: 'uninstalled' }
     }
@@ -424,28 +427,21 @@ export class SkillManager {
    * @throws {SkillsShError} (`not-found` also marks the skill Source gone), {InvalidSnapshotError},
    *   {SkillManagerError} (`not-managed`, `unsafe-folder`, `rollback-failed`), {ManifestError}.
    */
-  update(request: UpdateRequest, signal?: AbortSignal): Promise<UpdateResult> {
-    // The download runs outside the write lock; #install takes it for the swap.
-    return this.#update(request, signal)
-  }
-
-  async #update({ id, confirmed, discardEdits }: UpdateRequest, signal: AbortSignal | undefined): Promise<UpdateResult> {
+  async update({ id, confirmed, discardEdits }: UpdateRequest, signal?: AbortSignal): Promise<UpdateResult> {
     const { skills } = await readManifest(this.#skillDir)
-    const skill = skills.find(entry => entry.id === id)
-    if (skill === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
-    if (this.#folderOf(skill) === undefined) {
-      throw new SkillManagerError('unsafe-folder', `the Manifest entry for ${id} names the folder ${JSON.stringify(skill.folder)}, which Skill Manager will not touch`)
-    }
+    const skill = managedSkill(skills, id)
+    const folder = this.#folderOf(skill)
+    if (folder === undefined) throw unsafeEntry(skill)
     const local = await this.#localState(skill)
     if (confirmed !== true || ((local === 'modified' || local === 'unreadable') && discardEdits !== true)) return { status: 'confirm', local }
     // Unless the user accepted losing edits, whatever folder is replaced must hold exactly the recorded files,
     // even one that was missing when the update started and came back meanwhile.
     const expected = discardEdits === true ? undefined : skill.localHash
-    await this.#refuseSharedFolder(skill, skills, join(this.#skillDir, skill.folder))
+    await this.#refuseSharedFolder(skill, skills, folder)
+    // The download runs outside the write lock; #install takes it for the swap.
     const result = await this.#install({ id, overwrite: 'reinstall' }, signal, expected, async ({ skills: now }) => {
       // Checked again under the write lock: an uninstall that ran during the download must not be undone.
-      const current = now.find(entry => entry.id === id)
-      if (current === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
+      const current = managedSkill(now, id)
       await this.#refuseSharedFolder(current, now, join(this.#skillDir, current.folder))
     })
     if (result === 'edited') return { status: 'confirm', local: 'modified' }
@@ -508,7 +504,6 @@ export class SkillManager {
       const payload = join(staging, 'skill')
       await writeSnapshot(payload, snapshot)
       const hashes = await hashSkillFolder(payload)
-      signal?.throwIfAborted()
       return await this.#exclusive(async (): Promise<InstallResult | 'edited'> => {
         signal?.throwIfAborted()
         // The folder or Manifest may have changed during the download: the confirmation must still hold.

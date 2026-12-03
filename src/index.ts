@@ -9,7 +9,7 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { registerSkillManagerRoute } from './route.ts'
 import { SkillManager, resolveSkillDir } from './skill-manager.ts'
-import { createSkillsShClient } from './skills-sh/client.ts'
+import { createSkillsShClient, normalizeMirrorUrl } from './skills-sh/client.ts'
 
 export { ROUTE_PATH } from './protocol.ts'
 export type { SkillManagerInfo } from './protocol.ts'
@@ -41,12 +41,14 @@ export const Config: z<Partial<Config>, Config> = z.object({
  */
 export function createSkillManager(config: Config, env: Record<string, string | undefined> = process.env): SkillManager {
   const skillDir = resolveSkillDir(env)
+  let mirrorUrl: string | undefined
   try {
-    return new SkillManager({ skillDir, skillsSh: createSkillsShClient({ mirrorUrl: config.mirrorUrl }) })
+    mirrorUrl = normalizeMirrorUrl(config.mirrorUrl)
   } catch (error: unknown) {
     const mirrorError = error instanceof Error ? error.message : String(error)
     return new SkillManager({ skillDir, skillsSh: createSkillsShClient(), mirrorError })
   }
+  return new SkillManager({ skillDir, skillsSh: createSkillsShClient({ mirrorUrl }) })
 }
 
 /**

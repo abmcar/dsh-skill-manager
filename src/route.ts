@@ -44,12 +44,14 @@ function parseSearch(payload: unknown): Parsed<{ readonly query: string }> {
     : { ok: false, message: `query must be ${MIN_QUERY_LENGTH} to ${MAX_QUERY_LENGTH} characters` }
 }
 
+const INSTALLABLE_ID_MESSAGE = 'id must be an installable owner/repo/slug Skill ID'
+
 function parseSkillIdPayload(payload: unknown): Parsed<{ readonly id: string }> {
   const id = stringField(payload, 'id')
   if (!id.ok) return id
   return isInstallableSkillId(id.value)
     ? { ok: true, value: { id: id.value } }
-    : { ok: false, message: 'id must be an installable owner/repo/slug Skill ID' }
+    : { ok: false, message: INSTALLABLE_ID_MESSAGE }
 }
 
 const isOverwriteIntent = (value: unknown): value is OverwriteIntent => (OVERWRITE_INTENTS as readonly unknown[]).includes(value)
@@ -70,20 +72,19 @@ function parseInstall(payload: unknown): Parsed<InstallRequest> {
 const MAX_RECORD_ID_LENGTH = 512
 
 function parseUninstall(payload: unknown): Parsed<UninstallRequest> {
-  const { recordOnly: asked } = typeof payload === 'object' && payload !== null ? payload as { recordOnly?: unknown } : {}
+  const id = stringField(payload, 'id')
+  if (!id.ok) return id
+  const { confirmed, discardEdits, recordOnly } = payload as { confirmed?: unknown; discardEdits?: unknown; recordOnly?: unknown }
   // Remove record only deletes a Manifest entry, so it also accepts records that are not Installable
   // (hand-edited, or from another kind of Source); the Skill Manager never touches their folders.
-  const id = asked === true ? stringField(payload, 'id') : parseSkillIdPayload(payload)
-  if (!id.ok) return id
-  const skillId = typeof id.value === 'string' ? id.value : id.value.id
-  if (skillId === '' || skillId.length > MAX_RECORD_ID_LENGTH) return { ok: false, message: 'id must be a Skill ID' }
-  const { confirmed, discardEdits, recordOnly } = payload as { confirmed?: unknown; discardEdits?: unknown; recordOnly?: unknown }
+  if (recordOnly !== true && !isInstallableSkillId(id.value)) return { ok: false, message: INSTALLABLE_ID_MESSAGE }
+  if (id.value === '' || id.value.length > MAX_RECORD_ID_LENGTH) return { ok: false, message: 'id must be a Skill ID' }
   const flag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean'
   if (!flag(confirmed) || !flag(discardEdits) || !flag(recordOnly)) return { ok: false, message: 'confirmed, discardEdits and recordOnly must be booleans' }
   return {
     ok: true,
     value: {
-      id: skillId,
+      id: id.value,
       ...confirmed === undefined ? {} : { confirmed },
       ...discardEdits === undefined ? {} : { discardEdits },
       ...recordOnly === undefined ? {} : { recordOnly },
