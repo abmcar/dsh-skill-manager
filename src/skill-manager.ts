@@ -1,8 +1,9 @@
 /**
- * The Skill Manager module: owns the DSH skill directory and talks to
- * skills.sh. Later tickets grow this interface (install, list, update,
- * uninstall); the Host route
- * stays a thin dispatch onto it (ADR-0002).
+ * The Skill Manager module: owns the DSH skill directory and the Manifest, and
+ * talks to skills.sh. Its interface is search, describe, install, list,
+ * check updates, update one, update all, uninstall and remove record, plus the
+ * silent background checks. The Host route stays a thin dispatch onto it
+ * (ADR-0002).
  */
 import type { Stats } from 'node:fs'
 import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
@@ -26,6 +27,8 @@ export interface SkillManagerOptions {
   readonly now?: () => Date
   /** Timers for the background update checks. */
   readonly clock?: SchedulerClock
+  /** Why the configured mirror URL was ignored, shown on the Settings page. */
+  readonly mirrorError?: string
 }
 
 /** Prefix of the plugin's staging folders inside the DSH skill directory. */
@@ -68,6 +71,7 @@ export class SkillManager {
   readonly #skillDir: string
   readonly #skillsSh: SkillsShClient
   readonly #now: () => Date
+  readonly #mirrorError: string | undefined
   /** Last update check per Skill ID: the Snapshot hash skills.sh served, or null for Source gone. */
   readonly #remote = new Map<string, { readonly latestHash: string | null; readonly checkedAt: string; readonly ticket: number }>()
   readonly #scheduler: UpdateScheduler
@@ -88,6 +92,7 @@ export class SkillManager {
     this.#skillDir = options.skillDir
     this.#skillsSh = options.skillsSh ?? createSkillsShClient()
     this.#now = options.now ?? (() => new Date())
+    this.#mirrorError = options.mirrorError
     // One freshness clock for manual and scheduled checks: the time the last check completed.
     this.#scheduler = new UpdateScheduler(() => this.#checkRemote(), options.clock, () => {
       const last = this.#lastCheckedAt
@@ -103,7 +108,7 @@ export class SkillManager {
 
   /** @returns facts the Settings page shows about this manager. */
   info(): SkillManagerInfo {
-    return { skillDir: this.#skillDir }
+    return this.#mirrorError === undefined ? { skillDir: this.#skillDir } : { skillDir: this.#skillDir, mirrorError: this.#mirrorError }
   }
 
   /**
@@ -190,11 +195,17 @@ export class SkillManager {
     const skill = skills.find(entry => entry.id === id)
     if (skill === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
     const folder = this.#folderOf(skill)
+    const remaining = skills.filter(entry => entry !== skill)
     if (folder === undefined) {
-      throw new SkillManagerError('unsafe-folder', `the Manifest entry for ${id} names the folder ${JSON.stringify(skill.folder)}, which Skill Manager will not touch`)
+      // A tampered or non-Installable record can still lose its entry; its folder is never touched.
+      if (recordOnly !== true) {
+        throw new SkillManagerError('unsafe-folder', `the Manifest entry for ${id} names the folder ${JSON.stringify(skill.folder)}, which Skill Manager will not touch`)
+      }
+      if (confirmed !== true) return { status: 'confirm', local: 'missing' }
+      await writeManifest(skillDir, remaining)
+      return { status: 'uninstalled' }
     }
     const local = await this.#localState(skill)
-    const remaining = skills.filter(entry => entry !== skill)
     if (local === 'missing') {
       if (confirmed !== true) return { status: 'confirm', local }
       await writeManifest(skillDir, remaining)
@@ -266,7 +277,8 @@ export class SkillManager {
    * staging folder inside the DSH skill directory, validated and hashed; the
    * folder and Manifest are then checked again, and only then is the Snapshot
    * renamed into place. Any failure before that leaves the directory and the
-   * Manifest as they were.
+   * Manifest as they were. Only that final check and swap holds the write
+   * lock, so a slow download never holds up other writes.
    * @param request - an Installable Skill ID and what the user confirmed.
    * @param signal - aborts the download; ignored once files are being swapped in.
    * @throws {SkillsShError} when the download fails (`not-found` means Source gone).
@@ -276,7 +288,7 @@ export class SkillManager {
    */
   install(request: InstallRequest, signal?: AbortSignal): Promise<InstallResult> {
     // Without an expected hash, #install never reports 'edited'.
-    return this.#exclusive(async () => await this.#install(request, signal) as InstallResult)
+    return this.#install(request, signal) as Promise<InstallResult>
   }
 
   /**
@@ -325,21 +337,29 @@ export class SkillManager {
     const { skills } = await readManifest(this.#skillDir)
     const checkedAt = this.#now().toISOString()
     const failed: UpdateCheckFailure[] = []
+    // Skills sent to skills.sh, and how many of them got an answer (a Snapshot or not-found).
+    let attempted = 0
+    let answered = 0
     for (const skill of skills) {
       // A hand-edited record for another kind of Source is never sent to the download API (ADR-0001).
       if (!isInstallableSkillId(skill.id)) {
         failed.push({ id: skill.id, code: 'skill-manager/bad-request', message: 'not an Installable Skill ID' })
         continue
       }
+      attempted++
       try {
         const { snapshot, ticket } = await this.#download(skill.id, undefined)
         this.#observe(skill.id, ticket, snapshot.hash, checkedAt)
+        answered++
       } catch (error: unknown) {
         // Not found was recorded as Source gone by #download.
-        if (!(error instanceof SkillsShError && error.kind === 'not-found')) failed.push({ id: skill.id, ...describeFailure(error) })
+        if (error instanceof SkillsShError && error.kind === 'not-found') answered++
+        else failed.push({ id: skill.id, ...describeFailure(error) })
       }
     }
-    this.#lastCheckedAt = checkedAt
+    // A check that reached skills.sh for no skill at all (offline, skills.sh down) is not fresh:
+    // opening the page must try again rather than wait out the staleness window.
+    if (attempted === 0 || answered > 0) this.#lastCheckedAt = checkedAt
     return { checkedAt, failed }
   }
 
@@ -405,7 +425,8 @@ export class SkillManager {
    *   {SkillManagerError} (`not-managed`, `unsafe-folder`, `rollback-failed`), {ManifestError}.
    */
   update(request: UpdateRequest, signal?: AbortSignal): Promise<UpdateResult> {
-    return this.#exclusive(() => this.#update(request, signal))
+    // The download runs outside the write lock; #install takes it for the swap.
+    return this.#update(request, signal)
   }
 
   async #update({ id, confirmed, discardEdits }: UpdateRequest, signal: AbortSignal | undefined): Promise<UpdateResult> {
@@ -421,7 +442,12 @@ export class SkillManager {
     // even one that was missing when the update started and came back meanwhile.
     const expected = discardEdits === true ? undefined : skill.localHash
     await this.#refuseSharedFolder(skill, skills, join(this.#skillDir, skill.folder))
-    const result = await this.#install({ id, overwrite: 'reinstall' }, signal, expected)
+    const result = await this.#install({ id, overwrite: 'reinstall' }, signal, expected, async ({ skills: now }) => {
+      // Checked again under the write lock: an uninstall that ran during the download must not be undone.
+      const current = now.find(entry => entry.id === id)
+      if (current === undefined) throw new SkillManagerError('not-managed', `${id} is not a Managed skill`)
+      await this.#refuseSharedFolder(current, now, join(this.#skillDir, current.folder))
+    })
     if (result === 'edited') return { status: 'confirm', local: 'modified' }
     // The folder changed hands meanwhile; the search tab explains the Conflict.
     if (result.status === 'confirm') throw new SkillManagerError('unsafe-folder', `the folder ${JSON.stringify(skill.folder)} no longer belongs to ${id}`)
@@ -452,8 +478,14 @@ export class SkillManager {
   /**
    * @param expectLocalHash - for an update: the folder being replaced must still hold exactly
    *   these files (checked on the copy moved aside), or nothing changes and `'edited'` is returned.
+   * @param beforeCommit - extra checks run under the write lock on the current state, before the swap; may throw.
    */
-  async #install(request: InstallRequest, signal: AbortSignal | undefined, expectLocalHash?: string): Promise<InstallResult | 'edited'> {
+  async #install(
+    request: InstallRequest,
+    signal: AbortSignal | undefined,
+    expectLocalHash?: string,
+    beforeCommit?: (state: TargetState) => Promise<void>,
+  ): Promise<InstallResult | 'edited'> {
     const { id } = request
     const parts = parseSkillId(id)
     if (parts === undefined) throw new RangeError(`skill ${JSON.stringify(id)} is not installable via skills.sh`)
@@ -477,52 +509,55 @@ export class SkillManager {
       await writeSnapshot(payload, snapshot)
       const hashes = await hashSkillFolder(payload)
       signal?.throwIfAborted()
+      return await this.#exclusive(async (): Promise<InstallResult | 'edited'> => {
+        signal?.throwIfAborted()
+        // The folder or Manifest may have changed during the download: the confirmation must still hold.
+        const state = await this.#inspect(folder)
+        await beforeCommit?.(state)
+        const after = confirmationFor(request, folder, state)
+        if (after !== undefined) return after
 
-      // The folder or Manifest may have changed during the download: the confirmation must still hold.
-      const state = await this.#inspect(folder)
-      const after = confirmationFor(request, folder, state)
-      if (after !== undefined) return after
-
-      const time = this.#now().toISOString()
-      const previous = state.skills.find(skill => skill.id === id)
-      const record: ManagedSkill = {
-        id,
-        source,
-        folder,
-        snapshotHash: snapshot.hash,
-        localHash: hashes.localHash,
-        files: hashes.files,
-        installedAt: previous?.installedAt ?? time,
-        updatedAt: time,
-      }
-      // An edit saved since the user confirmed stops the update. The live folder is hashed in
-      // place, so it stays available to DSH while it is read; the swap below is two renames.
-      if (state.occupied && expectLocalHash !== undefined && !await folderMatches(target, expectLocalHash)) return 'edited'
-      const backup = join(staging, 'previous')
-      if (state.occupied) await rename(target, backup)
-      try {
-        await rename(payload, target)
+        const time = this.#now().toISOString()
+        const previous = state.skills.find(skill => skill.id === id)
+        const record: ManagedSkill = {
+          id,
+          source,
+          folder,
+          snapshotHash: snapshot.hash,
+          localHash: hashes.localHash,
+          files: hashes.files,
+          installedAt: previous?.installedAt ?? time,
+          updatedAt: time,
+        }
+        // An edit saved since the user confirmed stops the update. The live folder is hashed in
+        // place, so it stays available to DSH while it is read; the swap below is two renames.
+        if (state.occupied && expectLocalHash !== undefined && !await folderMatches(target, expectLocalHash)) return 'edited'
+        const backup = join(staging, 'previous')
+        if (state.occupied) await rename(target, backup)
         try {
-          // The folder now belongs to this Skill ID alone.
-          await writeManifest(skillDir, [...state.skills.filter(skill => skill.id !== id && skill !== state.owner), record])
+          await rename(payload, target)
+          try {
+            // The folder now belongs to this Skill ID alone.
+            await writeManifest(skillDir, [...state.skills.filter(skill => skill.id !== id && skill !== state.owner), record])
+          } catch (error: unknown) {
+            await rename(target, payload)
+            throw error
+          }
         } catch (error: unknown) {
-          await rename(target, payload)
+          if (state.occupied) {
+            try {
+              await rename(backup, target)
+            } catch {
+              // The backup is now the only copy of the old folder: keep it and say where it is.
+              keepStaging = true
+              throw new SkillManagerError('rollback-failed', `install failed and the previous folder could not be put back; it is kept at ${backup}`)
+            }
+          }
           throw error
         }
-      } catch (error: unknown) {
-        if (state.occupied) {
-          try {
-            await rename(backup, target)
-          } catch {
-            // The backup is now the only copy of the old folder: keep it and say where it is.
-            keepStaging = true
-            throw new SkillManagerError('rollback-failed', `install failed and the previous folder could not be put back; it is kept at ${backup}`)
-          }
-        }
-        throw error
-      }
-      this.#observe(id, ticket, snapshot.hash, time)
-      return { status: 'installed', skill: record }
+        this.#observe(id, ticket, snapshot.hash, time)
+        return { status: 'installed', skill: record }
+      })
     } finally {
       // Cleanup trouble never turns a committed install (or an earlier failure) into a different outcome.
       if (!keepStaging) await rm(staging, { recursive: true, force: true }).catch(() => {})

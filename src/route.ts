@@ -66,16 +66,24 @@ function parseInstall(payload: unknown): Parsed<InstallRequest> {
   return { ok: true, value: typeof owner === 'string' ? { id: id.value.id, overwrite, owner } : { id: id.value.id, overwrite } }
 }
 
+/** Longest Skill ID accepted for Remove record, which also matches hand-edited records. */
+const MAX_RECORD_ID_LENGTH = 512
+
 function parseUninstall(payload: unknown): Parsed<UninstallRequest> {
-  const id = parseSkillIdPayload(payload)
+  const { recordOnly: asked } = typeof payload === 'object' && payload !== null ? payload as { recordOnly?: unknown } : {}
+  // Remove record only deletes a Manifest entry, so it also accepts records that are not Installable
+  // (hand-edited, or from another kind of Source); the Skill Manager never touches their folders.
+  const id = asked === true ? stringField(payload, 'id') : parseSkillIdPayload(payload)
   if (!id.ok) return id
+  const skillId = typeof id.value === 'string' ? id.value : id.value.id
+  if (skillId === '' || skillId.length > MAX_RECORD_ID_LENGTH) return { ok: false, message: 'id must be a Skill ID' }
   const { confirmed, discardEdits, recordOnly } = payload as { confirmed?: unknown; discardEdits?: unknown; recordOnly?: unknown }
   const flag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean'
   if (!flag(confirmed) || !flag(discardEdits) || !flag(recordOnly)) return { ok: false, message: 'confirmed, discardEdits and recordOnly must be booleans' }
   return {
     ok: true,
     value: {
-      id: id.value.id,
+      id: skillId,
       ...confirmed === undefined ? {} : { confirmed },
       ...discardEdits === undefined ? {} : { discardEdits },
       ...recordOnly === undefined ? {} : { recordOnly },

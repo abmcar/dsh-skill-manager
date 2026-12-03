@@ -60,16 +60,17 @@ type Outcome =
   | { readonly status: 'ready'; readonly info: SkillManagerInfo }
   | { readonly status: 'failed'; readonly message: string }
 
-/**
- * Render the page: skills.sh search, and the DSH skill directory read from the Host.
- * @param props - translator and Host API.
- * @returns the page content.
- */
 /** How often the page re-reads the Host while a background check it started is running. */
 export const CHECK_POLL_MS = 2000
 
 const NO_BADGE: UpdateBadge = { count: () => 0, lastCheckedAt: () => null, subscribe: () => () => {}, set: () => {}, refresh: async () => undefined }
 
+/**
+ * Render the page: the DSH skill directory read from the Host, then the Search
+ * and Installed tabs.
+ * @param props - translator, Host API and the shared update badge.
+ * @returns the page content.
+ */
 export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageProps): ReactNode {
   const [attempt, setAttempt] = useState(0)
   // The outcome remembers which attempt produced it; a newer attempt shows as loading.
@@ -112,9 +113,11 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
   }, [badge])
   // Install controls keep their state here, so it survives their row scrolling out of the virtual list.
   const [installs] = useState(createInstallStore)
+  // Depend on the stable parts, not the hook's fresh result object, so rows re-render only when the set changes.
+  const { ids: managedIds, installed: onInstalled } = managed
   const renderAction = useCallback((row: SearchResult) => (
-    <InstallAction t={t} api={api} result={row} managed={managed.ids.has(row.id)} onInstalled={managed.installed} store={installs} />
-  ), [t, api, managed, installs])
+    <InstallAction t={t} api={api} result={row} managed={managedIds.has(row.id)} onInstalled={onInstalled} store={installs} />
+  ), [t, api, managedIds, onInstalled, installs])
 
   const [tab, setTab] = useState<'search' | 'installed'>('search')
   const tabStyle = (active: boolean) => ({
@@ -133,6 +136,9 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
           <dt style={{ opacity: 0.7, fontSize: 12 }}>{t('skillDirLabel')}</dt>
           <dd style={{ margin: 0 }}><code data-testid="skill-dir">{state.info.skillDir}</code></dd>
         </dl>
+      )}
+      {state.status === 'ready' && state.info.mirrorError !== undefined && (
+        <p role="alert" style={{ margin: 0, fontSize: 12 }}>{t('mirrorInvalid', { message: state.info.mirrorError })}</p>
       )}
       {state.status === 'failed' && (
         <div role="alert">

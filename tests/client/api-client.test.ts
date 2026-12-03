@@ -43,7 +43,20 @@ describe('Skill Manager API client', () => {
   ])('throws on a malformed info success with %s', async (_, body) => {
     const api = createSkillManagerApi(fakeFetch(Response.json(body)))
     await expect(api.call('info', undefined)).rejects.toThrow('malformed info result')
-  })})
+  })
+
+  it('rethrows an abort that happens while the body is read, instead of reporting a failed HTTP status', async () => {
+    const controller = new AbortController()
+    const response = Response.json({ ok: true, value: { skillDir: '/x/skills' } })
+    const send = (async () => {
+      controller.abort()
+      return response
+    }) as unknown as typeof fetch
+    const failure = await createSkillManagerApi(send).call('info', undefined, controller.signal).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(DOMException)
+    expect((failure as DOMException).name).toBe('AbortError')
+  })
+})
 
 describe('Skill Manager API client transport', () => {
   const page = globalThis as { __DSH_TRANSPORT__?: { fetch?: typeof fetch } }

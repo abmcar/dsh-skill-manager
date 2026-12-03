@@ -35,12 +35,18 @@ export const Config: z<Partial<Config>, Config> = z.object({
  * Build the Skill Manager for a config.
  * @param config - validated plugin options.
  * @param env - environment to resolve `DSH_HOME` from.
+ * An unusable mirror URL never stops the plugin from loading: the official
+ * hosts are used instead, and the Settings page shows why.
  * @returns the manager over the DSH skill directory.
- * @throws when the mirror URL is unusable.
  */
 export function createSkillManager(config: Config, env: Record<string, string | undefined> = process.env): SkillManager {
-  const skillsSh = createSkillsShClient({ mirrorUrl: config.mirrorUrl })
-  return new SkillManager({ skillDir: resolveSkillDir(env), skillsSh })
+  const skillDir = resolveSkillDir(env)
+  try {
+    return new SkillManager({ skillDir, skillsSh: createSkillsShClient({ mirrorUrl: config.mirrorUrl }) })
+  } catch (error: unknown) {
+    const mirrorError = error instanceof Error ? error.message : String(error)
+    return new SkillManager({ skillDir, skillsSh: createSkillsShClient(), mirrorError })
+  }
 }
 
 /**

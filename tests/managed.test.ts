@@ -156,6 +156,20 @@ describe('uninstall', () => {
     expect(await entries()).toEqual([MANIFEST_FILE, '.system', 'docx', 'pdf'])
     expect(await readdir(outside)).toEqual(['SKILL.md'])
   })
+
+  it.each([
+    ['a tampered folder', (list: Array<Record<string, unknown>>) => { list[1]!.folder = '../../outside' }, 'anthropics/skills/pdf'],
+    ['a non-Installable Skill ID', (list: Array<Record<string, unknown>>) => { list[1]!.id = 'mintlify.com/pdf'; list[1]!.source = 'mintlify.com' }, 'mintlify.com/pdf'],
+  ])('removes only the record of an entry with %s, never touching a folder', async (_, edit, id) => {
+    const { manager: skills } = await installBoth()
+    await writeFile(join(outside, 'SKILL.md'), 'precious')
+    await tamper(edit)
+    expect(await skills.uninstall({ id, recordOnly: true })).toEqual({ status: 'confirm', local: 'missing' })
+    expect(await skills.uninstall({ id, confirmed: true, recordOnly: true })).toEqual({ status: 'uninstalled' })
+    expect((await skills.managed()).skills.map(skill => skill.id)).toEqual(['anthropics/skills/docx'])
+    expect(await entries()).toEqual([MANIFEST_FILE, 'docx', 'pdf'])
+    expect(await readdir(outside)).toEqual(['SKILL.md'])
+  })
 })
 
 describe('uninstall edge cases', () => {

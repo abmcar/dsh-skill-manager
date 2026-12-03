@@ -43,6 +43,11 @@ describe('SkillManagerPage', () => {
     expect(await screen.findByText('/srv/dsh/skills')).toBeTruthy()
   })
 
+  it('explains an unusable mirror URL that the Host fell back from', async () => {
+    render(<SkillManagerPage t={t} api={fakeApi({ ok: true, value: { skillDir: '/d', mirrorError: 'skills.sh mirror URL must use http or https' } })} />)
+    expect((await screen.findByRole('alert')).textContent).toContain('mirror URL must use http or https')
+  })
+
   it('shows a transport failure instead of hanging on loading', async () => {
     render(<SkillManagerPage t={t} api={fakeApi(new Error('HTTP 502'))} />)
     expect((await screen.findByRole('alert')).textContent).toContain('HTTP 502')

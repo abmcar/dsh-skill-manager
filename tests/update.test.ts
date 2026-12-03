@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MANIFEST_FILE } from '../src/manifest.ts'
 import { SkillManager } from '../src/skill-manager.ts'
 import { CASE_INSENSITIVE, SKILL_MD, entries, fakeDownloads, now, pdf, readManifest, skillDir } from './support/skill-dir.ts'
@@ -215,6 +215,34 @@ describe('update races and tampering', () => {
     release()
     await check
     expect(await remoteOf(skills, 'anthropics/skills/pdf')).toMatchObject({ state: 'up-to-date' })
+  })
+
+  it('does not hold up other writes while an update downloads', async () => {
+    const { manager: skills, catalog } = await installed()
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    catalog['anthropics/skills/pdf'] = (() => gate.then(() => Response.json(pdf2))) as never
+    const update = skills.update({ id: 'anthropics/skills/pdf', confirmed: true })
+    // The uninstall finishes while the update's download is still pending.
+    expect(await skills.uninstall({ id: 'anthropics/skills/docx', confirmed: true })).toEqual({ status: 'uninstalled' })
+    release()
+    expect(await update).toMatchObject({ status: 'updated' })
+    expect((await skills.managed()).skills.map(skill => skill.id)).toEqual(['anthropics/skills/pdf'])
+    expect(await entries()).toEqual([MANIFEST_FILE, 'pdf'])
+  })
+
+  it('does not bring back a skill uninstalled while its update downloaded', async () => {
+    const { manager: skills, catalog, urls } = await installed()
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    catalog['anthropics/skills/pdf'] = (() => gate.then(() => Response.json(pdf2))) as never
+    const before = urls.length
+    const update = skills.update({ id: 'anthropics/skills/pdf', confirmed: true })
+    await vi.waitFor(() => { expect(urls.length).toBeGreaterThan(before) })
+    expect(await skills.uninstall({ id: 'anthropics/skills/pdf', confirmed: true })).toEqual({ status: 'uninstalled' })
+    release()
+    await expect(update).rejects.toMatchObject({ code: 'not-managed' })
+    expect(await entries()).toEqual([MANIFEST_FILE, 'docx'])
   })
 
   it('never sends a hand-edited non-Installable record to skills.sh', async () => {
