@@ -14,15 +14,19 @@ export const ROUTE_PATH = '/api/skill-manager'
 export interface SkillManagerInfo {
   /** Absolute path of the DSH skill directory (`$DSH_HOME` or `~/.dsh`, plus `/skills`). */
   readonly skillDir: string
+  /** Why the configured skills.sh mirror URL was ignored (the official hosts are used instead); absent when it is fine or unset. */
+  readonly mirrorError?: string
 }
 
 /**
  * Whether a value has the shape of {@link SkillManagerInfo}.
  * @param value - an untrusted `info` result value.
- * @returns true when `skillDir` is a string.
+ * @returns true when `skillDir` is a string and `mirrorError`, if present, is a string.
  */
 export function isSkillManagerInfo(value: unknown): value is SkillManagerInfo {
-  return typeof value === 'object' && value !== null && typeof (value as { skillDir?: unknown }).skillDir === 'string'
+  if (typeof value !== 'object' || value === null) return false
+  const { skillDir, mirrorError } = value as { skillDir?: unknown; mirrorError?: unknown }
+  return typeof skillDir === 'string' && (mirrorError === undefined || typeof mirrorError === 'string')
 }
 
 /** Shortest search keyword skills.sh accepts. */

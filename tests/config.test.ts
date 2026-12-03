@@ -10,8 +10,13 @@ describe('plugin config', () => {
     expect(Config({ mirrorUrl: 'https://mirror.example.com' })).toMatchObject({ mirrorUrl: 'https://mirror.example.com' })
   })
 
-  it('refuses to start with an unusable mirror', () => {
-    expect(() => createSkillManager({ mirrorUrl: 'ftp://mirror.example.com' }, {})).toThrow(/mirror/)
+  it.each([
+    ['a non-http scheme', 'ftp://mirror.example.com'],
+    ['a missing scheme', 'mirror.example.com'],
+    ['a query string', 'https://mirror.example.com/?a=1'],
+  ])('still loads with an unusable mirror (%s), using skills.sh and reporting why', (_, mirrorUrl) => {
+    const manager = createSkillManager({ mirrorUrl }, { DSH_HOME: '/srv/dsh' })
+    expect(manager.info()).toEqual({ skillDir: '/srv/dsh/skills', mirrorError: expect.stringMatching(/mirror URL/) })
   })
 
   it('builds a manager over the DSH skill directory', () => {

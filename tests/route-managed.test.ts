@@ -41,6 +41,13 @@ describe('list and uninstall over the route', () => {
     const { send } = routeOver()
     expect(await send({ method: 'uninstall', payload })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'skill-manager/bad-request' } } })
   })
+
+  it('accepts a non-Installable Skill ID for Remove record only', async () => {
+    const { send } = routeOver()
+    // Past validation: the Skill Manager answers that no such record exists.
+    expect(await send({ method: 'uninstall', payload: { id: 'mintlify.com/x', confirmed: true, recordOnly: true } })).toMatchObject({ status: 404, body: { ok: false, error: { code: 'skill-manager/not-managed' } } })
+    expect(await send({ method: 'uninstall', payload: { id: 'mintlify.com/x', confirmed: true } })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'skill-manager/bad-request' } } })
+  })
 })
 
 describe('updates over the route', () => {

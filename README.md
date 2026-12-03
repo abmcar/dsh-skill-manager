@@ -18,11 +18,12 @@ Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Set
 
 ## Features
 
-- Shows the DSH skill directory (`$DSH_HOME/skills`, default `~/.dsh/skills`) in WebUI Settings.
-- Searches [skills.sh](https://skills.sh) by keyword. Each result shows its name, Source, install count, description and skills.sh page link. Results from non-GitHub Sources are marked as not installable.
-- Planned for v1.0.0 (tracked in [#1](https://github.com/abmcar/dsh-skill-manager/issues/1)): install skills into the DSH skill directory, and list, update and remove **managed skills** (the ones this plugin installed; other folders in the directory are left alone).
-
-Screenshots: _TBD_.
+- **Search as you type.** Searches [skills.sh](https://skills.sh) by keyword with a short debounce. Stale requests are cancelled, the current rows narrow instantly while new results load, and recent queries are cached for 5 minutes. Each result shows its name, Source, install count, description (loaded only for rows on screen) and skills.sh page link. Results from non-GitHub Sources are marked as not installable.
+- **One-click install** into the DSH skill directory (`$DSH_HOME/skills`, default `~/.dsh/skills`), where DSH picks the skill up without a restart. Results you already installed are marked. Reinstalling, or installing over a folder that belongs to another skill (a **Conflict**), asks first. An install that fails part-way leaves nothing behind.
+- **Installed tab** listing every **managed skill** (the ones this plugin installed; other folders in the directory are left alone) with its Source, install time and skills.sh link. It flags skills that are **locally modified**, **missing locally** (with Reinstall and Remove record) or **Source gone** (skills.sh no longer serves them; the local copy keeps working).
+- **Silent update checks** about 10 seconds after DSH starts and every 6 hours, plus a refresh when you open the page and the last check is over an hour old. The number of available updates shows on the Settings entry and the Installed tab. You can also check manually.
+- **Update one or all.** Each update asks first and warns about local edits. Update all lists every affected skill in one confirmation, continues past failures, and ends with a per-skill summary and Retry. A failed update keeps the previous version.
+- **Uninstall** after confirming, which removes both the folder and its record.
 
 ## Notes
 

@@ -7,6 +7,7 @@ export type SkillManagerKey =
   | 'skillDirLabel'
   | 'loading'
   | 'loadFailed'
+  | 'mirrorInvalid'
   | 'retry'
   | 'searchTitle'
   | 'searchLabel'
@@ -94,6 +95,7 @@ export const en: Record<SkillManagerKey, string> = {
   skillDirLabel: 'DSH skill directory',
   loading: 'Loading…',
   loadFailed: 'Could not reach the Skill Manager: {message}',
+  mirrorInvalid: 'The skills.sh mirror URL in your DSH profile is not usable, so skills.sh is used directly. {message}',
   retry: 'Retry',
   searchTitle: 'Find skills on skills.sh',
   searchLabel: 'Search skills.sh',
@@ -182,6 +184,7 @@ export const zh: Record<SkillManagerKey, string> = {
   skillDirLabel: 'DSH 技能目录',
   loading: '加载中…',
   loadFailed: '无法连接技能管理：{message}',
+  mirrorInvalid: 'DSH 配置中的 skills.sh 镜像地址不可用，已改为直接连接 skills.sh。{message}',
   retry: '重试',
   searchTitle: '在 skills.sh 查找技能',
   searchLabel: '搜索 skills.sh',

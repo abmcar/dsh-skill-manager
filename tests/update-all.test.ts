@@ -79,6 +79,25 @@ describe('summary and background checks', () => {
     expect(urls.length).toBe(before)
   })
 
+  it('does not count a check that reached skills.sh for no skill as fresh', async () => {
+    const { manager, catalog, urls } = await threeInstalled()
+    catalog['a/b/pdf'] = 503
+    catalog['a/b/docx'] = 503
+    catalog['a/b/xlsx'] = 503
+    const offline = await manager.checkUpdates()
+    expect(offline.failed).toHaveLength(3)
+    expect((await manager.summary()).lastCheckedAt).toBeNull()
+
+    // Back online: opening the page checks again instead of waiting out the hour.
+    catalog['a/b/pdf'] = next(pdf)
+    catalog['a/b/docx'] = docx
+    catalog['a/b/xlsx'] = xlsx
+    const before = urls.length
+    await manager.summary(true)
+    await vi.waitFor(async () => { expect((await manager.summary()).updates).toBe(1) })
+    expect(urls.length).toBeGreaterThan(before)
+  })
+
   it('joins a running check instead of starting a second one', async () => {
     const { manager, urls } = await threeInstalled()
     const before = urls.length
