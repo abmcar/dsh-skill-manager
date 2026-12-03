@@ -25,6 +25,18 @@ Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Set
 - **Update one or all.** Each update asks first and warns about local edits. Update all lists every affected skill in one confirmation, continues past failures, and ends with a per-skill summary and Retry. A failed update keeps the previous version.
 - **Uninstall** after confirming, which removes both the folder and its record.
 
+## Screenshots
+
+Taken from DSH 0.2.2-rc.5's WebUI (zh locale) with this plugin installed. The DSH skill directory path is blurred.
+
+| Search skills.sh as you type | A Conflict asks before replacing another skill's folder |
+| --- | --- |
+| ![Search results for "pdf" with install counts, descriptions and Install buttons](docs/screenshots/search.png) | ![Installing openai/skills/pdf asks before replacing the folder owned by anthropics/skills/pdf](docs/screenshots/conflict.png) |
+
+| Installed skills: update available and locally modified | Update all: one confirmation listing every skill |
+| --- | --- |
+| ![Installed tab with docx marked "update available", pdf marked "locally modified", and an update badge on the Settings entry](docs/screenshots/installed.png) | ![Update all confirmation listing anthropics/skills/docx](docs/screenshots/update-all.png) |
+
 ## Notes
 
 - **skills.sh only.** skills.sh is the only data source ([ADR-0001](docs/adr/0001-skills-sh-download-api-as-only-source.md)). Only GitHub-backed skills can be installed.
