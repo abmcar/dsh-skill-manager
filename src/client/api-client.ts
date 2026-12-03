@@ -59,6 +59,8 @@ export function createSkillManagerApi(send: PageTransportFetch = pageTransport):
       const body: unknown = isJsonMediaType(response.headers.get('content-type'))
         ? await response.json().catch(() => undefined)
         : undefined
+      // An abort while reading the body must surface as the AbortError, not as a malformed answer.
+      signal?.throwIfAborted()
       if (!isRpcResult(body)) {
         throw new Error(`Skill Manager request failed: HTTP ${response.status}`)
       }

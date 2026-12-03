@@ -38,6 +38,16 @@ describe('Skill Manager route registration', () => {
     // DSH answers 403 to every non-owner principal before an exact /api Fetch route runs.
     expect(registered[0]).toMatchObject({ path: '/api/skill-manager', methods: ['POST'], requestBody: 'buffered' })
   })
+
+  it('keeps the path an exact single segment below /api, which is what DSH\'s owner-only gate covers', () => {
+    // Owner-only enforcement is delegated to DSH (ADR-0002): its shared /api handler
+    // refuses non-owner principals before an exact route runs. That only holds for an
+    // exact path under /api, so a trailing slash, wildcard, parameter or other prefix
+    // would move the route outside the gate.
+    const { path } = route()
+    expect(path).toBe(ROUTE_PATH)
+    expect(path).toMatch(/^\/api\/[a-z][a-z0-9-]*$/)
+  })
 })
 
 describe('Skill Manager route dispatch', () => {

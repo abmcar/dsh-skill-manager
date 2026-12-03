@@ -38,7 +38,7 @@
     "build": "tsdown",
     "check:build": "node scripts/check-build.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
-    "lint": "oxlint --deny-warnings src scripts tests",
+    "lint": "oxlint --deny-warnings .",
     "test": "vitest run"
   },
   "peerDependencies": {
