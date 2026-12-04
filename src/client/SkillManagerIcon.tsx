@@ -1,6 +1,8 @@
-/** Settings navigation icon for the Skill Manager section: a stack of cards, with the update count. */
+/** Settings navigation icon for the Skill Manager section: DSH's skill glyph, with the update count. */
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { IconSkillOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { BADGE_POLL_MS, type UpdateBadge } from './update-badge.ts'
+import css from './SkillManagerIcon.module.css'
 
 /** Owner props of `settings.section.icon`, plus the shared update count. */
 export interface SkillManagerIconProps {
@@ -10,42 +12,27 @@ export interface SkillManagerIconProps {
   readonly badge?: UpdateBadge
 }
 
-/** Badge for the stack icon, drawn only when updates are available. */
-function UpdateCount({ badge }: { readonly badge: UpdateBadge }): ReactNode {
+/** The update count in DSH's brand badge color, drawn only when updates are available. */
+function UpdateDot({ badge }: { readonly badge: UpdateBadge }): ReactNode {
   const count = useSyncExternalStore(badge.subscribe, badge.count)
   useEffect(() => {
     void badge.refresh()
     const timer = setInterval(() => { void badge.refresh() }, BADGE_POLL_MS)
     return () => { clearInterval(timer) }
   }, [badge])
-  if (count === 0) return null
-  return (
-    <span
-      data-testid="update-count"
-      style={{
-        position: 'absolute', top: -5, right: -8, minWidth: 14, height: 14, padding: '0 3px', borderRadius: 7,
-        fontSize: 10, lineHeight: '14px', textAlign: 'center', fontWeight: 600,
-        background: 'var(--color-accent, #3b82f6)', color: '#fff',
-      }}
-    >
-      {count > 99 ? '99+' : count}
-    </span>
-  )
+  // Decorative like the glyph: the Installed tab names the count for assistive technology.
+  return count === 0 ? null : <span className={css.badge} data-testid="update-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>
 }
 
 /**
  * @param props - icon size from the Settings navigation row, and the shared update count.
- * @returns a stroke icon that follows the current text color, with a count badge when updates exist.
+ * @returns the glyph in the current text color, with a count badge when updates exist.
  */
 export function SkillManagerIcon({ size, badge }: SkillManagerIconProps): ReactNode {
   return (
-    <span style={{ position: 'relative', display: 'inline-flex' }}>
-      <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinejoin="round" aria-hidden="true">
-        <path d="M8 1.75 14.25 5 8 8.25 1.75 5Z" />
-        <path d="m1.75 8 6.25 3.25L14.25 8" />
-        <path d="m1.75 11 6.25 3.25L14.25 11" />
-      </svg>
-      {badge !== undefined && <UpdateCount badge={badge} />}
+    <span className={css.icon}>
+      <IconSkillOutlineRegular size={size} aria-hidden="true" />
+      {badge !== undefined && <UpdateDot badge={badge} />}
     </span>
   )
 }

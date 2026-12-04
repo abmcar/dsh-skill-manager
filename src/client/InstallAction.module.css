@@ -1,0 +1,9 @@
+/* Install control. Row styling moves here in #26. */
+
+.skillId {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}

@@ -1,14 +1,19 @@
 /**
  * Install control for one search result: the Install button, its in-progress
- * state, the reinstall and Conflict confirmations, the installed marker and
- * in-place failures. The Host never overwrites without the intent this
- * control sends after the user confirms.
+ * state, the installed marker and in-place failures, plus the reinstall and
+ * Conflict confirmations. The Host never overwrites without the intent sent
+ * after the user confirms.
+ *
+ * With a shared store (the virtual result list), the page renders the
+ * confirmations through {@link InstallConfirmations}, so an open dialog stays
+ * put while its row scrolls away or moves in re-sorted results.
  */
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
 import type { SkillManagerKey } from './locales.ts'
+import css from './InstallAction.module.css'
 
 /** Props of {@link InstallAction}. */
 export interface InstallActionProps {
@@ -31,10 +36,9 @@ export interface InstallActionProps {
 export type InstallState =
   | { readonly status: 'idle' }
   | { readonly status: 'installing' }
-  | { readonly status: 'confirm'; readonly confirmation: InstallConfirmation }
+  /** Carries its result, so the page can ask while the row is scrolled away or re-sorted. */
+  | { readonly status: 'confirm'; readonly confirmation: InstallConfirmation; readonly result: SearchResult }
   | { readonly status: 'failed'; readonly error: RpcError; readonly request: InstallRequest }
-
-type State = InstallState
 
 const IDLE: InstallState = { status: 'idle' }
 
@@ -45,14 +49,24 @@ export interface InstallStore {
   snapshot(): ReadonlyMap<string, InstallState>
   /** Set a row's state, superseding any call under way for it. */
   set(id: string, state: InstallState): void
-  /** Start a call for a row. @returns its settler, which does nothing once a newer call or `set` took over. */
+  /**
+   * Start a call for a row. @returns its settler, which does nothing once a newer call or `set` took over.
+   * A confirmation for a Skill ID the results no longer list is withdrawn (settles idle), as if cancelled.
+   */
   begin(id: string): (state: InstallState) => void
+  /**
+   * Record which Skill IDs the search results list now, scrolled into view or not. Open
+   * confirmations for any other skill are withdrawn: a new search dropped their row. Until the
+   * first call every Skill ID counts as listed.
+   */
+  retain(ids: ReadonlySet<string>): void
 }
 
 /** Create an empty {@link InstallStore}. */
 export function createInstallStore(): InstallStore {
   let states: ReadonlyMap<string, InstallState> = new Map()
   const tokens = new Map<string, symbol>()
+  let listed: ReadonlySet<string> | undefined
   const listeners = new Set<() => void>()
   const write = (id: string, state: InstallState): void => {
     const next = new Map(states)
@@ -78,7 +92,13 @@ export function createInstallStore(): InstallStore {
       return (state) => {
         if (tokens.get(id) !== token) return
         tokens.delete(id)
-        write(id, state)
+        write(id, state.status === 'confirm' && listed !== undefined && !listed.has(id) ? { status: 'idle' } : state)
+      }
+    },
+    retain(ids) {
+      listed = ids
+      for (const [id, state] of states) {
+        if (state.status === 'confirm' && !ids.has(id)) write(id, { status: 'idle' })
       }
     },
   }
@@ -109,6 +129,89 @@ function confirmationText(t: InstallActionProps['t'], name: string, confirmation
 const confirmedOwner = (confirmation: InstallConfirmation): string | undefined =>
   confirmation.reason === 'conflict' && confirmation.owner.kind === 'managed' ? confirmation.owner.id : undefined
 
+/** What an install call needs besides its intent. */
+interface InstallContext {
+  readonly api: SkillManagerApi
+  readonly store: InstallStore
+  readonly result: SearchResult
+  readonly onInstalled: (skill: ManagedSkill) => void
+}
+
+/** Ask the Host to install a result; the outcome lands in the store under its Skill ID. */
+function startInstall({ api, store, result, onInstalled }: InstallContext, overwrite?: OverwriteIntent, owner?: string): void {
+  const settle = store.begin(result.id)
+  const request: InstallRequest = overwrite === undefined ? { id: result.id }
+    : owner === undefined ? { id: result.id, overwrite } : { id: result.id, overwrite, owner }
+  api.call('install', request).then(
+    (reply) => {
+      if (!reply.ok) settle({ status: 'failed', error: reply.error, request })
+      else if (reply.value.status === 'confirm') settle({ status: 'confirm', confirmation: reply.value, result })
+      else {
+        // The page learns about every committed install, even from a row that has gone since.
+        onInstalled(reply.value.skill)
+        settle({ status: 'idle' })
+      }
+    },
+    (error: unknown) => settle({
+      status: 'failed',
+      error: { code: 'skill-manager/internal', message: error instanceof Error ? error.message : String(error) },
+      request,
+    }),
+  )
+}
+
+/** The reinstall or Conflict dialog for one result waiting on the user. */
+function InstallConfirmation({ t, context, confirmation, returnFocus }: {
+  readonly t: InstallActionProps['t']
+  readonly context: InstallContext
+  readonly confirmation: InstallConfirmation
+  readonly returnFocus: () => HTMLElement | null | undefined
+}): ReactNode {
+  const { result, store } = context
+  return (
+    <ConfirmPanel
+      title={t('confirmTitle')}
+      message={confirmationText(t, result.name, confirmation)}
+      confirmLabel={t('confirmOverwrite')}
+      cancelLabel={t('cancel')}
+      closeLabel={t('close')}
+      onConfirm={() => { startInstall(context, confirmation.reason, confirmedOwner(confirmation)) }}
+      onCancel={() => { store.set(result.id, IDLE) }}
+      danger
+      returnFocus={returnFocus}
+    >
+      {/* The display name is not unique; the Skill ID says exactly which skill moves in. */}
+      <p className={css.skillId}>{result.id}</p>
+    </ConfirmPanel>
+  )
+}
+
+/** The row's action area for a Skill ID, if the row is on screen. */
+function actionArea(id: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[data-install-actions]')].find(element => element.dataset.installActions === id)
+}
+
+/**
+ * Every open install confirmation of a shared store, independent of the rows
+ * (ConfirmPanel shows one at a time).
+ * @param props - translator, Host API, the shared store, the page's install callback and a focus fallback.
+ * @returns the dialogs.
+ */
+export function InstallConfirmations({ t, api, store, onInstalled, fallbackFocus }: {
+  readonly t: InstallActionProps['t']
+  readonly api: SkillManagerApi
+  readonly store: InstallStore
+  readonly onInstalled: (skill: ManagedSkill) => void
+  /** Where focus goes when the asking row is not on screen (scrolled out of the virtual list). */
+  readonly fallbackFocus?: () => HTMLElement | null | undefined
+}): ReactNode {
+  const states = useSyncExternalStore(store.subscribe, store.snapshot)
+  return [...states].map(([id, state]) => state.status === 'confirm' && (
+    <InstallConfirmation key={id} t={t} context={{ api, store, result: state.result, onInstalled }} confirmation={state.confirmation}
+      returnFocus={() => actionArea(id) ?? fallbackFocus?.()} />
+  ))
+}
+
 /**
  * Render the install control for one result.
  * @param props - translator, Host API, the result and whether it is Managed.
@@ -119,31 +222,9 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   const store = shared ?? own
   // Only the latest install call for a row may settle it.
   const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
-  const setState = useCallback((next: State): void => { store.set(result.id, next) }, [store, result.id])
-  // A confirmation this row already showed before it remounted (scrolled back, searched again) keeps the focus where it is.
-  const [restored] = useState(() => state.status === 'confirm' ? state.confirmation : undefined)
-
-  const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
-    const settle = store.begin(result.id)
-    const request: InstallRequest = overwrite === undefined ? { id: result.id }
-      : owner === undefined ? { id: result.id, overwrite } : { id: result.id, overwrite, owner }
-    api.call('install', request).then(
-      (reply) => {
-        if (!reply.ok) settle({ status: 'failed', error: reply.error, request })
-        else if (reply.value.status === 'confirm') settle({ status: 'confirm', confirmation: reply.value })
-        else {
-          // The page learns about every committed install, even from a row that has gone since.
-          onInstalled(reply.value.skill)
-          settle({ status: 'idle' })
-        }
-      },
-      (error: unknown) => settle({
-        status: 'failed',
-        error: { code: 'skill-manager/internal', message: error instanceof Error ? error.message : String(error) },
-        request,
-      }),
-    )
-  }, [api, store, result.id, onInstalled])
+  const actions = useRef<HTMLSpanElement>(null)
+  const context = useMemo(() => ({ api, store, result, onInstalled }), [api, store, result, onInstalled])
+  const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => { startInstall(context, overwrite, owner) }, [context])
 
   const button = ROW_BUTTON
   // Other Sources have no download on skills.sh (ADR-0001): show why instead of a working button.
@@ -154,22 +235,15 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   const muted = { opacity: 0.7, fontSize: 12 }
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-      <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+      <span ref={actions} tabIndex={-1} data-install-actions={result.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
         {managed && state.status !== 'installing' && <span style={{ ...muted, color: 'var(--color-success, inherit)' }}>{t('installed')}</span>}
         {state.status === 'installing'
           ? <button type="button" style={button} disabled aria-busy="true">{t('installing')}</button>
-          : <button type="button" style={button} disabled={state.status === 'confirm'} onClick={() => install()}>{managed ? t('reinstall') : t('install')}</button>}
+          : <button type="button" style={button} onClick={() => install()}>{managed ? t('reinstall') : t('install')}</button>}
       </span>
-      {state.status === 'confirm' && (
-        <ConfirmPanel
-          title={t('confirmTitle')}
-          message={confirmationText(t, result.name, state.confirmation)}
-          confirmLabel={t('confirmOverwrite')}
-          cancelLabel={t('cancel')}
-          onConfirm={() => install(state.confirmation.reason, confirmedOwner(state.confirmation))}
-          onCancel={() => setState({ status: 'idle' })}
-          autoFocus={state.confirmation !== restored}
-        />
+      {/* A shared store's confirmations are the page's (InstallConfirmations); a lone control asks itself. */}
+      {state.status === 'confirm' && shared === undefined && (
+        <InstallConfirmation t={t} context={context} confirmation={state.confirmation} returnFocus={() => actions.current} />
       )}
       {state.status === 'failed' && (
         <div role="alert" style={{ maxWidth: 360, fontSize: 12 }}>

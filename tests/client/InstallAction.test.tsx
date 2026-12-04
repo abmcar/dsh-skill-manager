@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InstallAction } from '../../src/client/InstallAction.tsx'
@@ -80,12 +80,12 @@ describe('InstallAction', () => {
     renderAction(api, true)
     fireEvent.click(screen.getByRole('button', { name: 'Reinstall' }))
 
-    const dialog = await screen.findByRole('alertdialog')
+    const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('Reinstall PDF?')
     expect(dialog.textContent).toContain('"pdf"')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(payloads).toEqual([{ id: result.id }])
   })
 
@@ -105,7 +105,7 @@ describe('InstallAction', () => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner } }, installed)
     renderAction(api)
     fireEvent.click(screen.getByRole('button', { name: 'Install' }))
-    expect((await screen.findByRole('alertdialog')).textContent).toContain(text)
+    expect((await screen.findByRole('dialog')).textContent).toContain(text)
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
     expect(await screen.findByText('Installed')).toBeTruthy()
     expect(payloads).toEqual([{ id: result.id }, confirmed])
@@ -156,12 +156,26 @@ describe('InstallAction', () => {
   it('focuses Cancel in a confirmation, and Escape cancels it', async () => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'reinstall', folder: 'pdf' } })
     renderAction(api, true)
-    fireEvent.click(screen.getByRole('button', { name: 'Reinstall' }))
-    await screen.findByRole('alertdialog')
+    const opener = screen.getByRole('button', { name: 'Reinstall' })
+    opener.focus()
+    fireEvent.click(opener)
+    await screen.findByRole('dialog')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
-    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })
-    expect(screen.queryByRole('alertdialog')).toBeNull()
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(payloads).toHaveLength(1)
+    // Focus goes back to the button that opened the dialog.
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('confirms in a DSH dialog with an outlined Cancel and a primary action', async () => {
+    const { api } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'reinstall', folder: 'pdf' } })
+    renderAction(api, true)
+    fireEvent.click(screen.getByRole('button', { name: 'Reinstall' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(within(dialog).getByRole('button', { name: 'Cancel' }).dataset.variant).toBe('outline')
+    expect(within(dialog).getByRole('button', { name: 'Replace' }).dataset.variant).toBe('primary')
   })
 
   it('offers no retry for a reserved folder name', async () => {

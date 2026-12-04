@@ -1,5 +1,7 @@
 # Confirm overwrites and deletions inline, in the affected row, instead of in a DSH `Modal`
 
+Status: superseded by ADR-0005 (confirmations are DSH `Modal` dialogs since #25).
+
 Spec #1 says the client "shows a confirmation dialog (DSH `Modal`) before reinstall, Conflict overwrite, update, update all and uninstall". The plugin instead shows its own `ConfirmPanel` (`src/client/ConfirmPanel.tsx`) in place of the row's action. It names the action, the folder and any local edits, puts focus on Cancel, cancels on Escape, and exposes itself as a labelled `role="alertdialog"`. The safety rule the spec cares about is unchanged: the Host never overwrites or deletes without the explicit intent the client sends after the user confirms.
 
 ## Why

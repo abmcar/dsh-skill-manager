@@ -8,10 +8,12 @@
  *   (packages/client/tsdown.client.ts): one CJS factory wrapped in
  *   `window.__ModuleLoader__.load({ id, factory: (require) => { … } })`,
  *   with the shell's shared module table (packages/client/web/src/platform.ts)
- *   kept external and everything else inlined.
+ *   kept external and everything else inlined. `*.module.css` compiles into a
+ *   class map plus a plugin-owned style tag, as in that preset (scripts/css-modules.ts).
  */
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'tsdown'
+import { cssModules } from './scripts/css-modules.ts'
 import { lfSources } from './scripts/lf-sources.ts'
 
 const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
@@ -76,7 +78,7 @@ export default defineConfig([
       'import.meta.env.MODE': JSON.stringify(NODE_ENV),
       'import.meta.env': JSON.stringify({ MODE: NODE_ENV }),
     },
-    plugins: [lfSources(), {
+    plugins: [lfSources(), cssModules(manifest.name), {
       // Mirror of DSH's bundle purity gate: a DSH value import outside the
       // module table would inline a second runtime instance.
       name: 'dsh-client-bundle-purity',

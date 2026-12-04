@@ -74,6 +74,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
   const { skill, local } = entry
   const [state, setState] = useState<RowState>({ status: 'idle' })
   const mounted = useRef(true)
+  const actionArea = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     // Set in setup too: Strict Mode runs setup, cleanup, setup on the same ref.
     mounted.current = true
@@ -155,9 +156,9 @@ function InstalledRow({ t, api, entry, onChanged }: {
     actions = (
       <>
         {entry.remote?.state === 'update-available' && (
-          <button type="button" style={ROW_BUTTON} disabled={state.status === 'confirm'} onClick={() => update({ id: skill.id })}>{t('update')}</button>
+          <button type="button" style={ROW_BUTTON} onClick={() => update({ id: skill.id })}>{t('update')}</button>
         )}
-        <button type="button" style={ROW_BUTTON} disabled={state.status === 'confirm'} onClick={() => uninstall({ id: skill.id })}>{t('uninstall')}</button>
+        <button type="button" style={ROW_BUTTON} onClick={() => uninstall({ id: skill.id })}>{t('uninstall')}</button>
       </>
     )
   }
@@ -176,14 +177,17 @@ function InstalledRow({ t, api, entry, onChanged }: {
           <span style={{ fontSize: 12, opacity: entry.remote.state === 'up-to-date' ? 0.7 : 1 }}>{t(REMOTE_KEY[entry.remote.state])}</span>
         )}
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installedAt', { time: formatTime(skill.installedAt) })}</span>
-        <span style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
+        <span ref={actionArea} tabIndex={-1} style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
       </div>
       {state.status === 'confirm' && state.action === 'uninstall' && (
         <ConfirmPanel
           title={t('uninstallTitle')}
           message={`${t('confirmUninstallMessage', { name: skill.folder })}${warning}`}
           confirmLabel={t('confirmUninstall')}
+          danger
           cancelLabel={t('cancel')}
+          closeLabel={t('close')}
+          returnFocus={() => actionArea.current}
           onConfirm={() => uninstall({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
@@ -193,7 +197,10 @@ function InstalledRow({ t, api, entry, onChanged }: {
           title={t('updateTitle')}
           message={`${t('confirmUpdateMessage', { name: skill.folder })}${warning}`}
           confirmLabel={t('confirmUpdate')}
+          danger={state.local !== 'unchanged'}
           cancelLabel={t('cancel')}
+          closeLabel={t('close')}
+          returnFocus={() => actionArea.current}
           onConfirm={() => update({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />

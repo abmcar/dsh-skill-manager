@@ -1,12 +1,17 @@
 /** The Skill Manager page inside the DSH Settings panel. */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { Button, IconWarningOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ManagedSkill, SearchResult, SkillManagerInfo } from '../protocol.ts'
-import { InstallAction, createInstallStore } from './InstallAction.tsx'
+import { InstallAction, InstallConfirmations, createInstallStore } from './InstallAction.tsx'
 import { InstalledList } from './InstalledList.tsx'
 import type { SkillManagerKey } from './locales.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { SkillSearch } from './SkillSearch.tsx'
 import type { UpdateBadge } from './update-badge.ts'
+import css from './SkillManagerPage.module.css'
+
+type Tab = 'search' | 'installed'
+const TABS: readonly Tab[] = ['search', 'installed']
 
 /** Props the page needs; the Settings slot supplies `t`, the registration supplies `api`. */
 export interface SkillManagerPageProps {
@@ -119,43 +124,83 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
     <InstallAction t={t} api={api} result={row} managed={managedIds.has(row.id)} onInstalled={onInstalled} store={installs} />
   ), [t, api, managedIds, onInstalled, installs])
 
-  const [tab, setTab] = useState<'search' | 'installed'>('search')
-  const tabStyle = (active: boolean) => ({
-    padding: '4px 12px', font: 'inherit', fontSize: 13, background: 'none', border: 'none', cursor: 'pointer', color: 'inherit',
-    borderBottom: active ? '2px solid currentColor' : '2px solid transparent', opacity: active ? 1 : 0.7,
+  const [tab, setTab] = useState<Tab>('search')
+  const searchPanel = useRef<HTMLDivElement>(null)
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
+  // DSH's tab keyboard pattern (as on the Plugins page): arrows wrap, Home/End jump, focus follows selection.
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: Tab): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const index = TABS.indexOf(current)
+    let next: Tab
+    switch (event.key) {
+      case 'ArrowRight': next = TABS[(index + 1) % TABS.length] as Tab; break
+      case 'ArrowLeft': next = TABS[(index - 1 + TABS.length) % TABS.length] as Tab; break
+      case 'Home': next = TABS[0] as Tab; break
+      case 'End': next = TABS[TABS.length - 1] as Tab; break
+      default: return
+    }
+    event.preventDefault()
+    setTab(next)
+    tabRefs.current[next]?.focus()
+  }
+  const tabProps = (id: Tab) => ({
+    ref: (element: HTMLButtonElement | null) => { tabRefs.current[id] = element },
+    type: 'button' as const,
+    role: 'tab',
+    id: `skill-manager-tab-${id}`,
+    className: css.tab,
+    'aria-controls': `skill-manager-panel-${id}`,
+    'aria-selected': tab === id,
+    tabIndex: tab === id ? 0 : -1,
+    onClick: () => { setTab(id) },
+    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => { onTabKeyDown(event, id) },
   })
 
   const state = result?.attempt === attempt ? result.outcome : { status: 'loading' as const }
 
   return (
-    <section aria-labelledby="skill-manager-title" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <h2 id="skill-manager-title" style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{t('title')}</h2>
-      {state.status === 'loading' && <p role="status">{t('loading')}</p>}
+    <section aria-labelledby="skill-manager-title" className={css.section}>
+      <h2 id="skill-manager-title" className={css.heading}>{t('title')}</h2>
+      <p className={css.intro}>{t('intro')}</p>
+      {state.status === 'loading' && <p role="status" className={css.muted}>{t('loading')}</p>}
       {state.status === 'ready' && (
-        <dl style={{ margin: 0 }}>
-          <dt style={{ opacity: 0.7, fontSize: 12 }}>{t('skillDirLabel')}</dt>
-          <dd style={{ margin: 0 }}><code data-testid="skill-dir">{state.info.skillDir}</code></dd>
+        <dl className={css.facts}>
+          <div className={css.fact}>
+            <dt>{t('skillDirLabel')}</dt>
+            <dd><code data-testid="skill-dir">{state.info.skillDir}</code></dd>
+          </div>
         </dl>
       )}
       {state.status === 'ready' && state.info.mirrorError !== undefined && (
-        <p role="alert" style={{ margin: 0, fontSize: 12 }}>{t('mirrorInvalid', { message: state.info.mirrorError })}</p>
+        <p role="alert" className={css.notice}>
+          <IconWarningOutlineRegular size={14} aria-hidden="true" />
+          <span>{t('mirrorInvalid', { message: state.info.mirrorError })}</span>
+        </p>
       )}
       {state.status === 'failed' && (
-        <div role="alert">
-          <p style={{ margin: 0 }}>{t('loadFailed', { message: state.message })}</p>
-          <button type="button" onClick={retry}>{t('retry')}</button>
+        <div className={css.failure}>
+          <p role="alert" className={css.error}><StateDot state="error" />{t('loadFailed', { message: state.message })}</p>
+          <Button variant="outline" size="sm" onClick={retry}>{t('retry')}</Button>
         </div>
       )}
-      <div role="tablist" aria-label={t('title')} style={{ display: 'flex', gap: 4, borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
-        <button type="button" role="tab" id="skill-manager-tab-search" aria-controls="skill-manager-panel-search" aria-selected={tab === 'search'} style={tabStyle(tab === 'search')} onClick={() => setTab('search')}>{t('tabSearch')}</button>
-        <button type="button" role="tab" id="skill-manager-tab-installed" aria-controls="skill-manager-panel-installed" aria-selected={tab === 'installed'} style={tabStyle(tab === 'installed')} onClick={() => setTab('installed')}>{updateCount > 0 ? t('tabInstalledCount', { count: updateCount }) : t('tabInstalled')}</button>
+      <div role="tablist" aria-label={t('tabsLabel')} className={css.tabs}>
+        <button {...tabProps('search')}>{t('tabSearch')}</button>
+        <button {...tabProps('installed')} {...updateCount > 0 ? { 'aria-label': t('tabInstalledCount', { count: updateCount }) } : {}}>
+          {t('tabInstalled')}
+          {updateCount > 0 && <span className={css.count} aria-hidden="true">{updateCount}</span>}
+        </button>
       </div>
       {/* The search tab stays mounted, so its keyword and results survive a tab switch. */}
-      <div role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" hidden={tab !== 'search'}>
-        <SkillSearch t={t} api={api} renderAction={renderAction} />
+      <div ref={searchPanel} role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" className={css.panel} hidden={tab !== 'search'}>
+        <SkillSearch t={t} api={api} renderAction={renderAction} onListed={installs.retain} />
+        {/* Only while Discover shows: a reply that lands on the Installed tab waits for the user's return. */}
+        {tab === 'search' && (
+          <InstallConfirmations t={t} api={api} store={installs} onInstalled={onInstalled}
+            fallbackFocus={() => searchPanel.current?.querySelector<HTMLElement>('input[type="search"]')} />
+        )}
       </div>
       {tab === 'installed' && (
-        <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed">
+        <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed" className={css.panel}>
           {/* Remounted after every install (from either tab), so it never shows a stale Manifest. */}
           <InstalledList key={managed.version} t={t} api={api} onChanged={managed.reload} onUpdateCount={badge.set} refreshToken={lastCheckedAt} />
         </div>
