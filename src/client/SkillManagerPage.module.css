@@ -12,6 +12,7 @@
 .heading {
   margin: 0;
   font-size: 18px;
+  /* 600, not the ≤500 feature default: the Settings section headings of DSH's own pages use 600. */
   font-weight: 600;
 }
 
@@ -153,7 +154,7 @@
 }
 
 .count {
-  margin-left: 4px;
+  margin-inline-start: 4px;
   color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
 }

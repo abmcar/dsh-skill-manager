@@ -195,6 +195,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
           title={t('updateTitle')}
           message={`${t('confirmUpdateMessage', { name: skill.folder })}${warning}`}
           confirmLabel={t('confirmUpdate')}
+          danger={state.local !== 'unchanged'}
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
           onConfirm={() => update({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}

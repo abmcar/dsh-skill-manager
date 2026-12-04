@@ -147,7 +147,7 @@ export const en: Record<SkillManagerKey, string> = {
   updateAllUpdated: 'updated',
   updateAllEdited: 'edited since the confirmation, not updated; update it from its row.',
   close: 'Close',
-  tabInstalledCount: 'Installed, {count} updates available',
+  tabInstalledCount: 'Installed, updates available: {count}',
   update: 'Update',
   updateTitle: 'Confirm update',
   confirmUpdate: 'Yes, update',
