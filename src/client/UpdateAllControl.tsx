@@ -3,7 +3,7 @@
  * modified ones flagged), then the Host updates them one by one and this shows
  * a per-skill summary, with retry for each skill that failed.
  */
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { LocalState, ManagedSkillStatus, RpcError, UpdateAllOutcome } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
@@ -40,6 +40,7 @@ const isEdited = (local: LocalState): boolean => local === 'modified' || local =
  */
 export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControlProps): ReactNode {
   const [state, setState] = useState<State>({ status: 'idle' })
+  const opener = useRef<HTMLSpanElement>(null)
   // Skills whose retry is in flight: their Retry stays disabled, so one click is one update.
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set())
   const available = skills.filter(entry => entry.remote?.state === 'update-available').length
@@ -110,7 +111,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {(available > 0 || busy || state.status === 'confirm') && (
-        <span>
+        <span ref={opener}>
           <button type="button" style={ROW_BUTTON} disabled={busy} aria-busy={busy} onClick={plan}>
             {busy ? t('updatingAll') : t('updateAll', { count: available })}
           </button>
@@ -123,6 +124,8 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
           confirmLabel={t('confirmUpdate')}
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
+          danger={state.skills.some(entry => isEdited(entry.local))}
+          returnFocus={opener}
           onConfirm={() => run(state.skills)}
           onCancel={() => setState({ status: 'idle' })}
         >

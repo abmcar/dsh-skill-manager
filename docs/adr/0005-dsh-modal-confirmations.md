@@ -10,5 +10,8 @@ Supersedes ADR-0004. Every confirmation (reinstall, Conflict overwrite, update, 
 
 ## Consequences
 
-- The control that opened a confirmation is no longer disabled while it is open: a disabled element loses focus in browsers, and the dialog could not return focus to it.
+- One confirmation shows at a time. Rows ask the Host independently, so two answers can arrive close together; the later dialog waits in line instead of landing on top of the one the user is reading.
+- When a dialog closes, focus goes to the first enabled button in the row that asked. The button that opened it may have been replaced by a busy state while the Host answered, so the row's action area stands in for it.
+- The message is referenced by the dialog's buttons (`aria-describedby`), so a screen reader landing on Cancel hears what is at stake. The rc.5 `Modal` does not link its own description.
+- Overwrites (reinstall, Conflict), uninstalls and updates that discard local edits use the red action.
 - Component tests find confirmations by `role="dialog"` and drive them through a test double of the primitives (`tests/client/support/ui-primitives.tsx`) that mirrors the real atoms' roles and focus behavior.

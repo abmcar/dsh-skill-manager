@@ -1,7 +1,33 @@
 /* Confirmation dialog: width and the red primary action of DSH's uninstall dialog (ui-plugin-manager). */
 
+/* A long plan scrolls inside the card; the title and footer stay in view. */
 .dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, 100%);
+  max-height: 100%;
+}
+
+.content {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* The message sits in the body so the buttons can reference it; it keeps the Modal description's type and spacing. */
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.message p {
+  margin: 0;
+}
+
+/* The Modal body starts 20px below the title unless the title has the warning tone. */
+.afterTitle {
+  margin-top: -20px;
 }
 
 .danger {

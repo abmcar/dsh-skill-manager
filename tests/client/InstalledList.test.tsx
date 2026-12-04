@@ -86,6 +86,21 @@ describe('InstalledList', () => {
     expect(calls.filter(entry => entry.method === 'uninstall')).toEqual([{ method: 'uninstall', payload: { id: 'a/b/pdf' } }])
   })
 
+  it('returns focus to the row after Escape, even though its buttons were replaced while the Host answered', async () => {
+    let answer: (value: unknown) => void = () => {}
+    renderList({
+      list: () => ok({ skills: [row('a/b/pdf', 'unchanged')] }),
+      uninstall: () => new Promise(resolve => { answer = resolve }),
+    })
+    const opener = await screen.findByRole('button', { name: en.uninstall })
+    opener.focus()
+    fireEvent.click(opener)
+    answer(ok({ status: 'confirm', local: 'unchanged' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await vi.waitFor(() => expect(document.activeElement?.closest('li')?.getAttribute('aria-label')).toBe('a/b/pdf'))
+  })
+
   it('warns about local edits and sends the acknowledgement, then drops the row', async () => {
     let listed = [row('a/b/pdf', 'modified')]
     const { calls, onChanged } = renderList({

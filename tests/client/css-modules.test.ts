@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cssModules } from '../../scripts/css-modules.ts'
 
@@ -22,7 +22,7 @@ afterEach(() => {
 /** Resolve and load one stylesheet import the way Rolldown drives the plugin. */
 function load(file: string, importer = join(file, '..', 'Component.tsx')): string {
   const plugin = cssModules('dsh-skill-manager')
-  const id = plugin.resolveId(`./${file.split('/').at(-1) as string}`, importer)
+  const id = plugin.resolveId(`./${basename(file)}`, importer)
   expect(id).not.toBeNull()
   const watched: string[] = []
   const code = plugin.load.call({ addWatchFile: (path: string) => { watched.push(path) } }, id as string)

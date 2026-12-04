@@ -4,7 +4,7 @@
  * in-place failures. The Host never overwrites without the intent this
  * control sends after the user confirms.
  */
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
@@ -120,8 +120,7 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   // Only the latest install call for a row may settle it.
   const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
   const setState = useCallback((next: State): void => { store.set(result.id, next) }, [store, result.id])
-  // A confirmation this row already showed before it remounted (scrolled back, searched again) keeps the focus where it is.
-  const [restored] = useState(() => state.status === 'confirm' ? state.confirmation : undefined)
+  const actions = useRef<HTMLSpanElement>(null)
 
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
     const settle = store.begin(result.id)
@@ -154,7 +153,7 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   const muted = { opacity: 0.7, fontSize: 12 }
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-      <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+      <span ref={actions} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
         {managed && state.status !== 'installing' && <span style={{ ...muted, color: 'var(--color-success, inherit)' }}>{t('installed')}</span>}
         {state.status === 'installing'
           ? <button type="button" style={button} disabled aria-busy="true">{t('installing')}</button>
@@ -169,8 +168,8 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
           closeLabel={t('close')}
           onConfirm={() => install(state.confirmation.reason, confirmedOwner(state.confirmation))}
           onCancel={() => setState({ status: 'idle' })}
-          danger={state.confirmation.reason === 'conflict'}
-          autoFocus={state.confirmation !== restored}
+          danger
+          returnFocus={actions}
         />
       )}
       {state.status === 'failed' && (

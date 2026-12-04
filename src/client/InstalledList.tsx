@@ -74,6 +74,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
   const { skill, local } = entry
   const [state, setState] = useState<RowState>({ status: 'idle' })
   const mounted = useRef(true)
+  const actionArea = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     // Set in setup too: Strict Mode runs setup, cleanup, setup on the same ref.
     mounted.current = true
@@ -176,7 +177,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
           <span style={{ fontSize: 12, opacity: entry.remote.state === 'up-to-date' ? 0.7 : 1 }}>{t(REMOTE_KEY[entry.remote.state])}</span>
         )}
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installedAt', { time: formatTime(skill.installedAt) })}</span>
-        <span style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
+        <span ref={actionArea} style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
       </div>
       {state.status === 'confirm' && state.action === 'uninstall' && (
         <ConfirmPanel
@@ -186,6 +187,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
           danger
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
+          returnFocus={actionArea}
           onConfirm={() => uninstall({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
@@ -198,6 +200,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
           danger={state.local !== 'unchanged'}
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
+          returnFocus={actionArea}
           onConfirm={() => update({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
