@@ -311,7 +311,7 @@ export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, render
 
   return (
     <section aria-label={t('searchTitle')} className={css.section}>
-      <Input type="search" className={css.search as string} icon={<IconSearchOutlineRegular size={14} />} value={input}
+      <Input type="search" icon={<IconSearchOutlineRegular size={14} />} value={input}
         placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')} onChange={event => setInput(event.target.value)} />
       {keyword === '' && <p className={css.muted}>{t('searchHint')}</p>}
       {keyword !== '' && keyword.length < MIN_QUERY_LENGTH && <p className={css.muted}>{t('queryTooShort')}</p>}

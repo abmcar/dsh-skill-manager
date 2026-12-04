@@ -7,10 +7,6 @@
   gap: 16px;
 }
 
-.search {
-  width: 100%;
-}
-
 .muted {
   margin: 0;
   font-size: 13px;
@@ -128,7 +124,12 @@
   }
 }
 
+/* The ring goes on the title box: the clipped title would cut an outline drawn around the link itself. */
 .link:focus-visible {
+  outline: none;
+}
+
+.title:has(.link:focus-visible) {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
   border-radius: 2px;

@@ -6,6 +6,12 @@
   max-height: 100%;
 }
 
+/* A long skill or folder name in the title wraps instead of pushing the close button out of view. */
+.dialog h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .content {
   min-height: 0;
   overflow-y: auto;
