@@ -58,6 +58,15 @@ describe('UpdateAllControl', () => {
     expect(calls).toEqual([{ method: 'updateAll', payload: {} }])
   })
 
+  it('warns about lost edits for an unreadable skill too', async () => {
+    const { api } = fakeApi({ updateAll: () => ok({ status: 'confirm', skills: [{ id: 'a/b/docx', local: 'unreadable' }] }) })
+    render(<UpdateAllControl t={t} api={api} skills={skills} onChanged={vi.fn<() => void>()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Update all (2)' }))
+    const dialog = await screen.findByRole('dialog', { name: t('updateAllTitle', { count: 1 }) })
+    expect(dialog.textContent).toContain(en.updateAllEditsWarning)
+    expect(en.updateAllEditsWarning).toContain('unreadable')
+  })
+
   it('runs the batch once confirmed and shows a per-skill summary with retry for failures', async () => {
     const onChanged = vi.fn<() => void>()
     const { api, calls } = fakeApi({

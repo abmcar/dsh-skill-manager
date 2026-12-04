@@ -48,3 +48,22 @@
   color: var(--dsw-alias-label-tertiary);
   overflow-wrap: anywhere;
 }
+
+/* DSH's amber notice (plugin Discover tab) for a consequence such as lost local edits. */
+.message p.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-state-warn-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.notice > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dsw-alias-state-warn-primary);
+}

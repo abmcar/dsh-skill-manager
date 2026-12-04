@@ -11,7 +11,7 @@
  * mount order and appear when the shown one closes.
  */
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconWarningOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './ConfirmPanel.module.css'
 
 /** Mounted confirmations in arrival order; only the first is shown. */
@@ -120,7 +120,12 @@ export function ConfirmPanel({
       <div className={danger ? css.message : `${css.message as string} ${css.afterTitle as string}`}>
         <p id={messageId}>{message}</p>
         {detail !== undefined && <p id={detailId} className={css.detail}>{detail}</p>}
-        {warning !== undefined && <p id={warningId}>{warning}</p>}
+        {warning !== undefined && (
+          <p id={warningId} className={css.notice}>
+            <IconWarningOutlineRegular size={14} aria-hidden="true" />
+            <span>{warning}</span>
+          </p>
+        )}
         {children}
       </div>
     </Modal>

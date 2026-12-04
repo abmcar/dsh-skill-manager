@@ -56,7 +56,7 @@ describe('InstalledList', () => {
     const xlsx = screen.getByRole('listitem', { name: 'c/d/xlsx' })
     expect(xlsx.textContent).toContain(en.stateMissing)
     expect(within(xlsx).getByRole('button', { name: /^Reinstall / })).toBeTruthy()
-    expect(within(xlsx).getByRole('button', { name: /^Remove the record/ })).toBeTruthy()
+    expect(within(xlsx).getByRole('button', { name: /^Remove record/ })).toBeTruthy()
     expect(within(xlsx).queryByRole('button', { name: /^Uninstall / })).toBeNull()
   })
 
@@ -162,7 +162,7 @@ describe('InstalledList', () => {
       list: () => ok({ skills: listed }),
       uninstall: () => { listed = []; return ok({ status: 'uninstalled' }) },
     })
-    fireEvent.click(await screen.findByRole('button', { name: /^Remove the record/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove record/ }))
     expect(await screen.findByText(en.installedEmpty)).toBeTruthy()
     expect(calls.filter(entry => entry.method === 'uninstall').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf', confirmed: true, recordOnly: true }])
   })
@@ -185,7 +185,7 @@ describe('InstalledList', () => {
       list: () => ok({ skills: listed }),
       uninstall: () => { listed = [row('a/b/pdf', 'unchanged')]; return ok({ status: 'confirm', local: 'unchanged' }) },
     })
-    fireEvent.click(await screen.findByRole('button', { name: /^Remove the record/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove record/ }))
     await vi.waitFor(() => expect(screen.queryByText(en.stateMissing)).toBeNull())
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls.filter(entry => entry.method === 'uninstall')).toHaveLength(1)
