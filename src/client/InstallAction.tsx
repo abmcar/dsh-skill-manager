@@ -4,7 +4,7 @@
  * in-place failures. The Host never overwrites without the intent this
  * control sends after the user confirms.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
@@ -48,21 +48,22 @@ export interface InstallStore {
   set(id: string, state: InstallState): void
   /**
    * Start a call for a row. @returns its settler, which does nothing once a newer call or `set` took over.
-   * A confirmation for a Skill ID with no row on screen is withdrawn (settles idle), as if cancelled.
+   * A confirmation for a Skill ID the results no longer list is withdrawn (settles idle), as if cancelled.
    */
   begin(id: string): (state: InstallState) => void
   /**
-   * Register a row on screen for a Skill ID (the virtual list may mount and unmount it many times).
-   * @returns the detach call; when the last row goes, an open confirmation for it is withdrawn.
+   * Record which Skill IDs the search results list now, scrolled into view or not. Open
+   * confirmations for any other skill are withdrawn: a new search dropped their row. Until the
+   * first call every Skill ID counts as listed.
    */
-  attach(id: string): () => void
+  retain(ids: ReadonlySet<string>): void
 }
 
 /** Create an empty {@link InstallStore}. */
 export function createInstallStore(): InstallStore {
   let states: ReadonlyMap<string, InstallState> = new Map()
   const tokens = new Map<string, symbol>()
-  const rows = new Map<string, number>()
+  let listed: ReadonlySet<string> | undefined
   const listeners = new Set<() => void>()
   const write = (id: string, state: InstallState): void => {
     const next = new Map(states)
@@ -88,19 +89,13 @@ export function createInstallStore(): InstallStore {
       return (state) => {
         if (tokens.get(id) !== token) return
         tokens.delete(id)
-        write(id, state.status === 'confirm' && !rows.has(id) ? { status: 'idle' } : state)
+        write(id, state.status === 'confirm' && listed !== undefined && !listed.has(id) ? { status: 'idle' } : state)
       }
     },
-    attach(id) {
-      rows.set(id, (rows.get(id) ?? 0) + 1)
-      return () => {
-        const left = (rows.get(id) ?? 1) - 1
-        if (left > 0) {
-          rows.set(id, left)
-          return
-        }
-        rows.delete(id)
-        if (states.get(id)?.status === 'confirm') write(id, { status: 'idle' })
+    retain(ids) {
+      listed = ids
+      for (const [id, state] of states) {
+        if (state.status === 'confirm' && !ids.has(id)) write(id, { status: 'idle' })
       }
     },
   }
@@ -143,9 +138,6 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
   const setState = useCallback((next: State): void => { store.set(result.id, next) }, [store, result.id])
   const actions = useRef<HTMLSpanElement>(null)
-  // A confirmation belongs to a row on screen: if a new search drops the row, the question is
-  // withdrawn (nothing was overwritten) rather than left to pop up when the row comes back.
-  useEffect(() => store.attach(result.id), [store, result.id])
 
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
     const settle = store.begin(result.id)

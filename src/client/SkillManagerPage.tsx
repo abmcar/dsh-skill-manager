@@ -128,6 +128,7 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
   // DSH's tab keyboard pattern (as on the Plugins page): arrows wrap, Home/End jump, focus follows selection.
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: Tab): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const index = TABS.indexOf(current)
     let next: Tab
     switch (event.key) {
@@ -190,7 +191,7 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
       </div>
       {/* The search tab stays mounted, so its keyword and results survive a tab switch. */}
       <div role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" className={css.panel} hidden={tab !== 'search'}>
-        <SkillSearch t={t} api={api} renderAction={renderAction} />
+        <SkillSearch t={t} api={api} renderAction={renderAction} onListed={installs.retain} />
       </div>
       {tab === 'installed' && (
         <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed" className={css.panel}>

@@ -32,6 +32,8 @@ export interface SkillSearchProps {
   readonly cache?: SearchCache
   /** Per-result action (for example Install), shown at the end of the row's first line. */
   readonly renderAction?: (result: SearchResult) => ReactNode
+  /** Told the Skill IDs the results list whenever they change (none while no results show). */
+  readonly onListed?: (ids: ReadonlySet<string>) => void
 }
 
 /** Estimated row height before a row is measured: a name line plus a two-line description. */
@@ -216,7 +218,7 @@ function ResultList({ t, results, keyword, busy, loader, renderAction }: {
  * @param props - translator, Host API, debounce and cache.
  * @returns the search section.
  */
-export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, renderAction }: SkillSearchProps): ReactNode {
+export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, renderAction, onListed }: SkillSearchProps): ReactNode {
   const cache = useMemo(() => cacheProp ?? sharedSearchCache(api), [api, cacheProp])
   const loader = useMemo(() => createDescriptionLoader(api), [api])
   useEffect(() => () => { loader.stop() }, [loader])
@@ -290,6 +292,7 @@ export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, render
   }
 
   const rows = answer?.results ?? interim
+  useEffect(() => { onListed?.(new Set(rows?.map(row => row.id))) }, [rows, onListed])
   const pending = searchable && outcome === undefined
 
   return (

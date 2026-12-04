@@ -154,6 +154,33 @@ describe('SkillManagerPage installed markers', () => {
     expect((await screen.findByRole('dialog')).textContent).toContain('o/r/s0')
   })
 
+  it('keeps an overwrite question that arrives while its row is scrolled away, and shows it when the row is back', async () => {
+    const results = Array.from({ length: 40 }, (_, index) => row(`o/r/s${index}`))
+    let answer: (value: unknown) => void = () => {}
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'search': return { ok: true, value: { query: 'ss', results } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': return new Promise(resolve => { answer = resolve })
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: 'Install' }))
+    const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
+    viewport.scrollTop = 30 * ROW_HEIGHT
+    fireEvent.scroll(viewport)
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'o/r/s0' })).toBeNull())
+    answer({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 's0', owner: { kind: 'unmanaged' } } })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    viewport.scrollTop = 0
+    fireEvent.scroll(viewport)
+    expect((await screen.findByRole('dialog')).textContent).toContain('o/r/s0')
+  })
+
   it('drops the marker of a Managed skill displaced by a Conflict', async () => {
     let manifest = [skill]
     const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
@@ -226,6 +253,9 @@ describe('SkillManagerPage tabs', () => {
     fireEvent.keyDown(search, { key: 'End' })
     expect(document.activeElement).toBe(installed)
     fireEvent.keyDown(installed, { key: 'Home' })
+    expect(search.getAttribute('aria-selected')).toBe('true')
+    // Modified keys stay with the browser (Alt+Left is Back in some browsers).
+    fireEvent.keyDown(search, { key: 'ArrowRight', altKey: true })
     expect(search.getAttribute('aria-selected')).toBe('true')
     await screen.findByText('/d')
   })
