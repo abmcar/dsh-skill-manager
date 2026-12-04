@@ -46,14 +46,23 @@ export interface InstallStore {
   snapshot(): ReadonlyMap<string, InstallState>
   /** Set a row's state, superseding any call under way for it. */
   set(id: string, state: InstallState): void
-  /** Start a call for a row. @returns its settler, which does nothing once a newer call or `set` took over. */
+  /**
+   * Start a call for a row. @returns its settler, which does nothing once a newer call or `set` took over.
+   * A confirmation for a Skill ID with no row on screen is withdrawn (settles idle), as if cancelled.
+   */
   begin(id: string): (state: InstallState) => void
+  /**
+   * Register a row on screen for a Skill ID (the virtual list may mount and unmount it many times).
+   * @returns the detach call; when the last row goes, an open confirmation for it is withdrawn.
+   */
+  attach(id: string): () => void
 }
 
 /** Create an empty {@link InstallStore}. */
 export function createInstallStore(): InstallStore {
   let states: ReadonlyMap<string, InstallState> = new Map()
   const tokens = new Map<string, symbol>()
+  const rows = new Map<string, number>()
   const listeners = new Set<() => void>()
   const write = (id: string, state: InstallState): void => {
     const next = new Map(states)
@@ -79,7 +88,19 @@ export function createInstallStore(): InstallStore {
       return (state) => {
         if (tokens.get(id) !== token) return
         tokens.delete(id)
-        write(id, state)
+        write(id, state.status === 'confirm' && !rows.has(id) ? { status: 'idle' } : state)
+      }
+    },
+    attach(id) {
+      rows.set(id, (rows.get(id) ?? 0) + 1)
+      return () => {
+        const left = (rows.get(id) ?? 1) - 1
+        if (left > 0) {
+          rows.set(id, left)
+          return
+        }
+        rows.delete(id)
+        if (states.get(id)?.status === 'confirm') write(id, { status: 'idle' })
       }
     },
   }
@@ -122,18 +143,9 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
   const setState = useCallback((next: State): void => { store.set(result.id, next) }, [store, result.id])
   const actions = useRef<HTMLSpanElement>(null)
-  // A confirmation belongs to its row: if a new search drops the row while the dialog is open,
-  // the question is withdrawn (nothing was overwritten) rather than left to reappear later.
-  const latest = useRef(state)
-  useEffect(() => { latest.current = state })
-  const mounted = useRef(false)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-      if (latest.current.status === 'confirm') store.set(result.id, { status: 'idle' })
-    }
-  }, [store, result.id])
+  // A confirmation belongs to a row on screen: if a new search drops the row, the question is
+  // withdrawn (nothing was overwritten) rather than left to pop up when the row comes back.
+  useEffect(() => store.attach(result.id), [store, result.id])
 
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
     const settle = store.begin(result.id)
@@ -142,8 +154,7 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
     api.call('install', request).then(
       (reply) => {
         if (!reply.ok) settle({ status: 'failed', error: reply.error, request })
-        // A question for a row that is gone is withdrawn, as if cancelled: it must not pop up when the row comes back.
-        else if (reply.value.status === 'confirm') settle(mounted.current ? { status: 'confirm', confirmation: reply.value } : { status: 'idle' })
+        else if (reply.value.status === 'confirm') settle({ status: 'confirm', confirmation: reply.value })
         else {
           // The page learns about every committed install, even from a row that has gone since.
           onInstalled(reply.value.skill)

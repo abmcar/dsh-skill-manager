@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { en, type SkillManagerKey } from '../../src/client/locales.ts'
 import type { SkillManagerApi } from '../../src/client/api-client.ts'
@@ -127,6 +127,33 @@ describe('SkillManagerPage installed markers', () => {
     expect(call.mock.calls.filter(([method]) => method === 'install')).toHaveLength(1)
   })
 
+  it('shows an overwrite question that arrives after its row scrolled away and back', async () => {
+    const results = Array.from({ length: 40 }, (_, index) => row(`o/r/s${index}`))
+    let answer: (value: unknown) => void = () => {}
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'search': return { ok: true, value: { query: 'ss', results } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': return new Promise(resolve => { answer = resolve })
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: 'Install' }))
+    const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
+    viewport.scrollTop = 30 * ROW_HEIGHT
+    fireEvent.scroll(viewport)
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'o/r/s0' })).toBeNull())
+    viewport.scrollTop = 0
+    fireEvent.scroll(viewport)
+    await screen.findByRole('listitem', { name: 'o/r/s0' })
+    answer({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 's0', owner: { kind: 'unmanaged' } } })
+    expect((await screen.findByRole('dialog')).textContent).toContain('o/r/s0')
+  })
+
   it('drops the marker of a Managed skill displaced by a Conflict', async () => {
     let manifest = [skill]
     const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
@@ -247,6 +274,8 @@ describe('SkillManagerPage tabs', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'docx' } })
     await screen.findByRole('listitem', { name: 'c/d/docx' })
     answer({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner: { kind: 'unmanaged' } } })
+    // Let the reply land while the row is gone.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
     const back = await screen.findByRole('listitem', { name: 'a/b/pdf' })
     expect(screen.queryByRole('dialog')).toBeNull()
