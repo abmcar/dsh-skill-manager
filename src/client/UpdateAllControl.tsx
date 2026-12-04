@@ -115,7 +115,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
   return (
     <>
       {(available > 0 || busy || state.status === 'confirm') && (
-        <span ref={opener} tabIndex={-1} className={css.toolbar}>
+        <span ref={opener} tabIndex={-1} className={css.updateAll}>
           <Button variant="primary" size="sm" disabled={busy} aria-busy={busy} {...busy ? { icon: <StateDot state="ongoing" /> } : {}} onClick={plan}>
             {busy ? t('updatingAll') : t('updateAll', { count: available })}
           </Button>
@@ -145,13 +145,13 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
         </ConfirmPanel>
       )}
       {state.status === 'failed' && (
-        <div className={ui.failure}>
+        <div className={`${ui.failure as string} ${css.fullRow as string}`}>
           <p role="alert" className={ui.error}><StateDot state="error" />{t('actionFailed', { message: state.error.message })}</p>
           <Button variant="outline" size="sm" onClick={plan}>{t('retry')}</Button>
         </div>
       )}
       {state.status === 'done' && (
-        <div role="status" aria-label={t('updateAllSummaryTitle')} className={css.summary}>
+        <div role="status" aria-label={t('updateAllSummaryTitle')} className={`${css.summary as string} ${css.fullRow as string}`}>
           <p className={css.summaryHead}>
             {t('updateAllSummary', {
               updated: state.results.filter(entry => entry.outcome === 'updated').length,

@@ -14,6 +14,21 @@
   gap: 8px;
 }
 
+/* A card's action buttons. */
+.actions {
+  gap: 8px;
+}
+
+/* Update all sits at the toolbar's end; its failure and result panel take a full row under it. */
+.updateAll {
+  display: inline-flex;
+  margin-inline-start: auto;
+}
+
+.fullRow {
+  flex-basis: 100%;
+}
+
 /* A card's failure takes its own line under the text, aligned with the title. */
 .cardFailure {
   display: flex;
@@ -21,6 +36,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  /* Under the title: the 48px icon frame plus the card's 14px gap. */
   padding-inline-start: 62px;
 }
 

@@ -200,7 +200,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
         </span>
         <span className={ui.meta}>{t('installedMeta', { source: skill.source, time: formatTime(skill.installedAt) })}</span>
       </div>
-      <span ref={actionArea} tabIndex={-1} className={`${ui.end as string} ${css.toolbar as string}`}>{actions}</span>
+      <span ref={actionArea} tabIndex={-1} className={`${ui.end as string} ${css.actions as string}`}>{actions}</span>
       {state.status === 'confirm' && state.action === 'uninstall' && (
         <ConfirmPanel
           title={t('uninstallTitle', { name: skill.folder })}
@@ -311,8 +311,8 @@ export function InstalledList({ t, api, onChanged, onUpdateCount, refreshToken, 
           {checking ? t('checking') : t('checkUpdates')}
         </Button>
         {check.status === 'done' && <span className={ui.meta}>{t('lastChecked', { time: formatTime(check.checkedAt) })}</span>}
+        {load.status === 'ready' && <UpdateAllControl t={t} api={api} skills={load.skills} onChanged={changed} />}
       </div>
-      {load.status === 'ready' && <UpdateAllControl t={t} api={api} skills={load.skills} onChanged={changed} />}
       {check.status === 'failed' && (
         <div className={ui.failure}>
           <p role="alert" className={ui.error}><StateDot state="error" />{t('checkFailed', { message: check.message })}</p>

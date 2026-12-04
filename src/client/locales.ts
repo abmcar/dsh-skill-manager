@@ -84,7 +84,6 @@ export type SkillManagerKey =
   | 'installedTitle'
   | 'installedEmpty'
   | 'installedLoadFailed'
-  | 'installedAt'
   | 'stateUnchanged'
   | 'stateModified'
   | 'stateMissing'
@@ -148,9 +147,9 @@ export const en: Record<SkillManagerKey, string> = {
   retryInstallTitle: 'Retry installing {name}',
   reinstallTitle: 'Reinstall {name}',
   resultMeta: '{source} · {installs}',
-  confirmReinstall: 'The {folder} folder is replaced with the latest version from skills.sh, and any local edits in it are lost.',
-  confirmConflictUnmanaged: 'This folder holds a skill that was not installed from here. Its files are lost once {name} replaces it.',
-  confirmConflictManaged: 'This folder belongs to the installed skill {owner}. Once {name} replaces it, {owner} is no longer managed here.',
+  confirmReinstall: 'The {folder} folder will be replaced with the latest version from skills.sh, and any local edits in it will be lost.',
+  confirmConflictUnmanaged: 'This folder holds a skill that was not installed from here. Its files will be lost once {name} replaces it.',
+  confirmConflictManaged: 'This folder belongs to the installed skill {owner}. Once {name} replaces it, {owner} will no longer be managed here.',
   confirmOverwrite: 'Replace',
   cancel: 'Cancel',
   installFailed: 'Install failed: {message}',
@@ -160,8 +159,8 @@ export const en: Record<SkillManagerKey, string> = {
   updateAll: 'Update all ({count})',
   updatingAll: 'Updating…',
   updateAllTitle: 'Update {count} skills?',
-  confirmUpdateAllMessage: 'Their folders are replaced with the latest versions from skills.sh.',
-  updateAllEditsWarning: 'Skills marked as locally modified lose those edits.',
+  confirmUpdateAllMessage: 'Their folders will be replaced with the latest versions from skills.sh.',
+  updateAllEditsWarning: 'Skills marked as locally modified will lose those edits.',
   updateAllSummaryTitle: 'Update all results',
   updateAllSummary: '{updated} updated, {failed} not updated',
   updateAllUpdated: 'Updated',
@@ -171,7 +170,7 @@ export const en: Record<SkillManagerKey, string> = {
   update: 'Update',
   updateTitle: 'Update "{name}"?',
   confirmUpdate: 'Update',
-  confirmUpdateMessage: 'The {name} folder is replaced with the latest version from skills.sh.',
+  confirmUpdateMessage: 'The {name} folder will be replaced with the latest version from skills.sh.',
   remoteUpToDate: 'Up to date',
   remoteUpdateAvailable: 'Update available',
   remoteSourceGone: 'No longer on skills.sh',
@@ -187,7 +186,6 @@ export const en: Record<SkillManagerKey, string> = {
   installedTitle: 'Installed skills',
   installedEmpty: 'Skills you install from Discover show up here.',
   installedLoadFailed: 'Could not load installed skills: {message}',
-  installedAt: 'Installed {time}',
   stateUnchanged: 'Not modified',
   stateModified: 'Locally modified',
   stateMissing: 'Missing locally',
@@ -203,8 +201,8 @@ export const en: Record<SkillManagerKey, string> = {
   removeRecord: 'Remove record',
   working: 'Working…',
   confirmUninstall: 'Uninstall',
-  confirmUninstallMessage: 'The {name} folder is deleted from the skill directory.',
-  modifiedWarning: 'Its files were edited locally, and those edits are lost.',
+  confirmUninstallMessage: 'The {name} folder will be deleted from the skill directory.',
+  modifiedWarning: 'Its files were edited locally, and those edits will be lost.',
   actionFailed: 'Failed: {message}',
   reinstallBlocked: 'Another skill now uses this folder. Install it from Discover to see the details.',
   reservedFolder: 'This folder name is reserved in the skill directory, so the skill cannot be installed.',
@@ -278,8 +276,8 @@ export const zh: Record<SkillManagerKey, string> = {
   confirmUpdate: '更新',
   confirmUpdateMessage: '文件夹 {name} 会换成 skills.sh 上的最新版本',
   remoteUpToDate: '已是最新',
-  remoteUpdateAvailable: '可更新',
-  remoteSourceGone: 'skills.sh 已下架',
+  remoteUpdateAvailable: '有更新',
+  remoteSourceGone: '来源已失效',
   checkUpdates: '检查更新',
   checking: '正在检查更新',
   lastChecked: '上次检查于 {time}',
@@ -292,7 +290,6 @@ export const zh: Record<SkillManagerKey, string> = {
   installedTitle: '已安装的技能',
   installedEmpty: '从「发现」安装的技能会显示在这里',
   installedLoadFailed: '无法读取已安装的技能：{message}',
-  installedAt: '安装于 {time}',
   stateUnchanged: '未修改',
   stateModified: '本地已修改',
   stateMissing: '本地缺失',
