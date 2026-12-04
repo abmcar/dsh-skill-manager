@@ -181,6 +181,27 @@ describe('SkillManagerPage installed markers', () => {
     expect((await screen.findByRole('dialog')).textContent).toContain('o/r/s0')
   })
 
+  it('keeps an open overwrite dialog while new results move its row out of view', async () => {
+    const results = Array.from({ length: 40 }, (_, index) => row(`o/r/s${index}`))
+    const call = vi.fn<(method: string, payload?: { query?: string }) => Promise<unknown>>(async (method, payload) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'search': return { ok: true, value: { query: payload?.query, results: payload?.query === 'ss' ? results : [...results.slice(1), results[0]] } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': return { ok: true, value: { status: 'confirm', reason: 'conflict', folder: 's0', owner: { kind: 'unmanaged' } } }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: 'Install' }))
+    await screen.findByRole('dialog')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sss' } })
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'o/r/s0' })).toBeNull())
+    expect(screen.getByRole('dialog').textContent).toContain('o/r/s0')
+  })
+
   it('drops the marker of a Managed skill displaced by a Conflict', async () => {
     let manifest = [skill]
     const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {

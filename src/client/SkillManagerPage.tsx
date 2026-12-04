@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, IconWarningOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ManagedSkill, SearchResult, SkillManagerInfo } from '../protocol.ts'
-import { InstallAction, createInstallStore } from './InstallAction.tsx'
+import { InstallAction, InstallConfirmations, createInstallStore } from './InstallAction.tsx'
 import { InstalledList } from './InstalledList.tsx'
 import type { SkillManagerKey } from './locales.ts'
 import type { SkillManagerApi } from './api-client.ts'
@@ -192,6 +192,7 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
       {/* The search tab stays mounted, so its keyword and results survive a tab switch. */}
       <div role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" className={css.panel} hidden={tab !== 'search'}>
         <SkillSearch t={t} api={api} renderAction={renderAction} onListed={installs.retain} />
+        <InstallConfirmations t={t} api={api} store={installs} onInstalled={onInstalled} />
       </div>
       {tab === 'installed' && (
         <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed" className={css.panel}>

@@ -125,7 +125,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
           danger={state.skills.some(entry => isEdited(entry.local))}
-          returnFocus={opener}
+          returnFocus={() => opener.current}
           onConfirm={() => run(state.skills)}
           onCancel={() => setState({ status: 'idle' })}
         >

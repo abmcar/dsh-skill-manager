@@ -187,7 +187,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
           danger
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
-          returnFocus={actionArea}
+          returnFocus={() => actionArea.current}
           onConfirm={() => uninstall({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
@@ -200,7 +200,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
           danger={state.local !== 'unchanged'}
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
-          returnFocus={actionArea}
+          returnFocus={() => actionArea.current}
           onConfirm={() => update({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />

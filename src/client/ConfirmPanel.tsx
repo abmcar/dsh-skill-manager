@@ -10,7 +10,7 @@
  * must never land on top of the one the user is reading. The others wait in
  * mount order and appear when the shown one closes.
  */
-import { useId, useLayoutEffect, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './ConfirmPanel.module.css'
 
@@ -45,7 +45,7 @@ export interface ConfirmPanelProps {
    * the dialog may have been replaced while the Host was asked, so the row's
    * action area stands in for it.
    */
-  readonly returnFocus?: RefObject<HTMLElement | null>
+  readonly returnFocus?: () => HTMLElement | null | undefined
   /** Extra content under the message, such as the list of affected skills. */
   readonly children?: ReactNode
 }
@@ -60,13 +60,16 @@ export function ConfirmPanel({
 }: ConfirmPanelProps): ReactNode {
   const messageId = useId()
   const [token] = useState(() => ({}))
+  // The latest callback, read when the dialog closes.
+  const target = useRef(returnFocus)
+  useLayoutEffect(() => { target.current = returnFocus })
   useLayoutEffect(() => {
     // The row's action area as it is when the dialog closes, not when it opened.
     // Skipped while another confirmation is shown (it owns focus now), including Strict Mode's remount.
     // A confirmed action usually leaves only a busy, disabled button: the area itself (tabIndex -1) holds focus then.
     const focusRow = (): void => {
       if (queue.length > 0) return
-      const area = returnFocus?.current
+      const area = target.current?.()
       ;(area?.querySelector<HTMLElement>('button:not(:disabled)') ?? area)?.focus()
     }
     queue.push(token)
@@ -77,7 +80,7 @@ export function ConfirmPanel({
       // After the Modal's own focus return, which can only reach a control that still exists.
       queueMicrotask(focusRow)
     }
-  }, [token, returnFocus])
+  }, [token])
   const shown = useSyncExternalStore(subscribe, () => queue[0] === token)
   return (
     <Modal

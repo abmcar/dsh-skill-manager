@@ -14,7 +14,7 @@ function Asking({ name }: { readonly name: string }) {
       <span ref={row}><button type="button">{`Row ${name}`}</button></span>
       {open && (
         <ConfirmPanel title={`Remove ${name}?`} message={`${name} will be deleted.`} confirmLabel="Remove" cancelLabel="Cancel" closeLabel="Close"
-          onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} returnFocus={row} />
+          onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} returnFocus={() => row.current} />
       )}
     </>
   )
