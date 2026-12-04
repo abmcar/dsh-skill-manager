@@ -177,7 +177,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
           <span style={{ fontSize: 12, opacity: entry.remote.state === 'up-to-date' ? 0.7 : 1 }}>{t(REMOTE_KEY[entry.remote.state])}</span>
         )}
         <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installedAt', { time: formatTime(skill.installedAt) })}</span>
-        <span ref={actionArea} style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
+        <span ref={actionArea} tabIndex={-1} style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
       </div>
       {state.status === 'confirm' && state.action === 'uninstall' && (
         <ConfirmPanel

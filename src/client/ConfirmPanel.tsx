@@ -41,8 +41,9 @@ export interface ConfirmPanelProps {
   readonly danger?: boolean
   /**
    * Where focus goes when the dialog closes: the first enabled button inside
-   * it. The control that opened the dialog may have been replaced while the
-   * Host was asked, so the row's action area stands in for it.
+   * it, else the element itself (give it tabIndex -1). The control that opened
+   * the dialog may have been replaced while the Host was asked, so the row's
+   * action area stands in for it.
    */
   readonly returnFocus?: RefObject<HTMLElement | null>
   /** Extra content under the message, such as the list of affected skills. */
@@ -62,7 +63,12 @@ export function ConfirmPanel({
   useLayoutEffect(() => {
     // The row's action area as it is when the dialog closes, not when it opened.
     // Skipped while another confirmation is shown (it owns focus now), including Strict Mode's remount.
-    const focusRow = (): void => { if (queue.length === 0) returnFocus?.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus() }
+    // A confirmed action usually leaves only a busy, disabled button: the area itself (tabIndex -1) holds focus then.
+    const focusRow = (): void => {
+      if (queue.length > 0) return
+      const area = returnFocus?.current
+      ;(area?.querySelector<HTMLElement>('button:not(:disabled)') ?? area)?.focus()
+    }
     queue.push(token)
     notify()
     return () => {

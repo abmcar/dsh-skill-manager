@@ -101,6 +101,18 @@ describe('InstalledList', () => {
     await vi.waitFor(() => expect(document.activeElement?.closest('li')?.getAttribute('aria-label')).toBe('a/b/pdf'))
   })
 
+  it('keeps focus in the row while a confirmed update runs', async () => {
+    renderList({
+      list: () => ok({ skills: [{ ...row('a/b/pdf', 'unchanged'), remote: { state: 'update-available' } }] }),
+      update: (payload) => (payload as { confirmed?: boolean }).confirmed === true ? new Promise(() => {}) : ok({ status: 'confirm', local: 'unchanged' }),
+    })
+    const opener = await screen.findByRole('button', { name: en.update })
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.confirmUpdate }))
+    await vi.waitFor(() => expect(document.activeElement?.closest('li')?.getAttribute('aria-label')).toBe('a/b/pdf'))
+  })
+
   it('warns about local edits and sends the acknowledgement, then drops the row', async () => {
     let listed = [row('a/b/pdf', 'modified')]
     const { calls, onChanged } = renderList({

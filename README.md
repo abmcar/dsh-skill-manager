@@ -14,7 +14,7 @@ dsh plugin --profile web add github:abmcar/dsh-skill-manager
 
 `releases/latest` always points at the newest release. To pin a profile to one version (so a later restore from its lockfile gets the same bytes), use `https://github.com/abmcar/dsh-skill-manager/releases/download/vX.Y.Z/dsh-skill-manager.tgz` instead.
 
-Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Settings → Skill Manager (技能管理).
+Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Settings → Skills (技能).
 
 ## Features
 

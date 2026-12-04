@@ -227,4 +227,29 @@ describe('SkillManagerPage tabs', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(call.mock.calls.filter(([method]) => method === 'install')).toHaveLength(1)
   })
+
+  it('drops an overwrite question that arrives after a new search removed its row', async () => {
+    const row = (id: string) => ({ id, source: id.split('/').slice(0, 2).join('/'), slug: id.split('/')[2] ?? '', name: id, installs: 1, installable: true, pageUrl: `https://skills.sh/${id}` })
+    let answer: (value: unknown) => void = () => {}
+    const call = vi.fn<(method: string, payload?: { query?: string }) => Promise<unknown>>(async (method, payload) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'search': return { ok: true, value: { query: payload?.query, results: payload?.query === 'pdf' ? [row('a/b/pdf')] : [row('c/d/docx')] } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': return new Promise(resolve => { answer = resolve })
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'a/b/pdf' })).getByRole('button', { name: 'Install' }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'docx' } })
+    await screen.findByRole('listitem', { name: 'c/d/docx' })
+    answer({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner: { kind: 'unmanaged' } } })
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
+    const back = await screen.findByRole('listitem', { name: 'a/b/pdf' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(back).getByRole('button', { name: 'Install' })).toBeTruthy()
+  })
 })

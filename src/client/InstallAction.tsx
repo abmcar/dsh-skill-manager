@@ -126,8 +126,13 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   // the question is withdrawn (nothing was overwritten) rather than left to reappear later.
   const latest = useRef(state)
   useEffect(() => { latest.current = state })
-  useEffect(() => () => {
-    if (latest.current.status === 'confirm') store.set(result.id, { status: 'idle' })
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (latest.current.status === 'confirm') store.set(result.id, { status: 'idle' })
+    }
   }, [store, result.id])
 
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
@@ -137,7 +142,8 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
     api.call('install', request).then(
       (reply) => {
         if (!reply.ok) settle({ status: 'failed', error: reply.error, request })
-        else if (reply.value.status === 'confirm') settle({ status: 'confirm', confirmation: reply.value })
+        // A question for a row that is gone is withdrawn, as if cancelled: it must not pop up when the row comes back.
+        else if (reply.value.status === 'confirm') settle(mounted.current ? { status: 'confirm', confirmation: reply.value } : { status: 'idle' })
         else {
           // The page learns about every committed install, even from a row that has gone since.
           onInstalled(reply.value.skill)
@@ -161,7 +167,7 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   const muted = { opacity: 0.7, fontSize: 12 }
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-      <span ref={actions} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+      <span ref={actions} tabIndex={-1} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
         {managed && state.status !== 'installing' && <span style={{ ...muted, color: 'var(--color-success, inherit)' }}>{t('installed')}</span>}
         {state.status === 'installing'
           ? <button type="button" style={button} disabled aria-busy="true">{t('installing')}</button>

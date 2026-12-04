@@ -111,7 +111,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {(available > 0 || busy || state.status === 'confirm') && (
-        <span ref={opener}>
+        <span ref={opener} tabIndex={-1}>
           <button type="button" style={ROW_BUTTON} disabled={busy} aria-busy={busy} onClick={plan}>
             {busy ? t('updatingAll') : t('updateAll', { count: available })}
           </button>
