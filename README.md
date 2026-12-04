@@ -27,9 +27,9 @@ Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Set
 
 ## Demo video
 
-[![Demo video: the Skills page in DSH's Settings, searching skills.sh for "pdf". Click to play.](docs/demo/poster.png)](docs/demo/dsh-skill-manager-demo.mp4)
+https://github.com/user-attachments/assets/acdcba70-7aba-4984-820a-bf4128fcead7
 
-**[▶ Watch the demo (3:32, MP4)](docs/demo/dsh-skill-manager-demo.mp4)**: plugin install, instant search, install (with a Conflict), DSH picking the skills up, update check with an Update available case, Update all, uninstall and the test run, in DSH's zh locale with Chinese captions. The shot script, how the Update available case is staged and how to record it again are in [docs/demo.md](docs/demo.md).
+A 3:32 walkthrough ([MP4 in the repository](docs/demo/dsh-skill-manager-demo.mp4)): plugin install, instant search, install (with a Conflict), DSH picking the skills up, update check with an Update available case, Update all, uninstall and the test run, in DSH's zh locale with Chinese captions. The shot script, how the Update available case is staged and how to record it again are in [docs/demo.md](docs/demo.md).
 
 ## Screenshots
 
