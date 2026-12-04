@@ -362,4 +362,22 @@ describe('SkillManagerPage tabs', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(within(back).getByRole('button', { name: /^Install\b/ })).toBeTruthy()
   })
+
+  it('offers a way to Discover from an empty Installed tab', async () => {
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'list': return { ok: true, value: { skills: [] } }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.click(screen.getByRole('tab', { name: en.tabInstalled }))
+    expect(await screen.findByText(en.installedEmptyTitle)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.goDiscover }))
+    const discover = screen.getByRole('tab', { name: en.tabSearch })
+    expect(discover.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(discover)
+  })
 })

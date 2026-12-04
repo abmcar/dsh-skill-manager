@@ -14,9 +14,6 @@ import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type Re
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './ConfirmPanel.module.css'
 
-/** Shared look of the small row buttons. Removed once every row uses DSH buttons (#26, #27). */
-export const ROW_BUTTON = { padding: '2px 10px', font: 'inherit', fontSize: 12 } as const
-
 /** Mounted confirmations in arrival order; only the first is shown. */
 const queue: object[] = []
 const listeners = new Set<() => void>()

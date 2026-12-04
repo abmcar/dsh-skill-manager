@@ -20,6 +20,8 @@ import type { SkillManagerApi } from './api-client.ts'
 import { createDescriptionLoader, isRetryable, type DescriptionLoader, type DescriptionState } from './description-loader.ts'
 import type { SkillManagerKey } from './locales.ts'
 import { sharedSearchCache, type SearchCache } from './search-cache.ts'
+import ui from './entry.module.css'
+import { ListSkeleton } from './ListSkeleton.tsx'
 import css from './SkillSearch.module.css'
 
 type Translate = (key: SkillManagerKey, params?: Record<string, string | number>) => string
@@ -86,7 +88,7 @@ function filterResults(results: readonly SearchResult[], keyword: string): reado
 function descriptionDetail(t: Translate, description: DescriptionState | undefined, retry: () => void): ReactNode {
   // A quiet placeholder line while loading, as on DSH's skeleton lists; the text is for assistive technology.
   if (description === undefined || description.status === 'loading') {
-    return <span className={`${css.skeletonBar as string} ${css.skeletonDescription as string} ${css.skeletonFill as string}`}><span className={css.visuallyHidden}>{t('descriptionLoading')}</span></span>
+    return <span className={`${ui.skeletonBar as string} ${ui.skeletonDescription as string} ${ui.skeletonFill as string}`}><span className={ui.visuallyHidden}>{t('descriptionLoading')}</span></span>
   }
   if (description.status === 'ready') {
     return description.value.description === null
@@ -123,41 +125,21 @@ function ResultRow({ t, result, description, retry, action }: {
 }): ReactNode {
   const installs = description?.status === 'ready' ? description.value.installs ?? result.installs : result.installs
   return (
-    <div className={css.card}>
-      <span className={css.icon} aria-hidden="true"><IconSkillOutlineRegular size={20} /></span>
-      <div className={css.main}>
-        <span className={css.title}>
+    <div className={ui.card}>
+      <span className={ui.icon} aria-hidden="true"><IconSkillOutlineRegular size={20} /></span>
+      <div className={ui.main}>
+        <span className={ui.title}>
           {/* Only Installable skills have a skills.sh page (ADR-0001). */}
           {result.installable
-            ? <a className={css.link} href={result.pageUrl} target="_blank" rel="noopener noreferrer">{result.name}</a>
+            ? <a className={ui.link} href={result.pageUrl} target="_blank" rel="noopener noreferrer">{result.name}</a>
             : result.name}
         </span>
         {result.installable
           ? descriptionDetail(t, description, () => retry(result.id))
           : <span className={css.descriptionNote}>{t('notInstallable')}</span>}
-        <span className={css.meta}>{t('resultMeta', { source: result.source, installs: t('installs', { count: formatCount(installs) }) })}</span>
+        <span className={ui.meta}>{t('resultMeta', { source: result.source, installs: t('installs', { count: formatCount(installs) }) })}</span>
       </div>
-      {action !== undefined && <div className={css.end}>{action}</div>}
-    </div>
-  )
-}
-
-/** DSH's list skeleton for a first search that has no rows yet. */
-function ListSkeleton({ label }: { readonly label: string }): ReactNode {
-  return (
-    <div role="status">
-      <span className={css.visuallyHidden}>{label}</span>
-      <ul className={css.list} aria-busy="true">
-      {[0, 1, 2, 3].map(index => (
-        <li key={index} className={css.card} aria-hidden="true">
-          <span className={`${css.icon as string} ${css.skeletonFill as string}`} />
-          <div className={css.main}>
-            <span className={`${css.skeletonBar as string} ${css.skeletonTitle as string} ${css.skeletonFill as string}`} />
-            <span className={`${css.skeletonBar as string} ${css.skeletonDescription as string} ${css.skeletonFill as string}`} />
-          </div>
-        </li>
-      ))}
-      </ul>
+      {action !== undefined && <div className={ui.end}>{action}</div>}
     </div>
   )
 }
@@ -203,7 +185,7 @@ function ResultList({ t, results, keyword, busy, loader, renderAction }: {
 
   return (
     <div ref={viewport} data-results-viewport="" className={css.viewport} aria-busy={busy}>
-      <ul aria-label={t('resultsLabel')} aria-busy={busy} className={css.list} style={{ height: virtualizer.getTotalSize() }}>
+      <ul aria-label={t('resultsLabel')} aria-busy={busy} className={ui.list} style={{ height: virtualizer.getTotalSize() }}>
         {items.map((item) => {
           const result = results[item.index]!
           return (
@@ -313,20 +295,20 @@ export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, render
     <section aria-label={t('searchTitle')} className={css.section}>
       <Input type="search" icon={<IconSearchOutlineRegular size={14} />} value={input}
         placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')} onChange={event => setInput(event.target.value)} />
-      {keyword === '' && <p className={css.muted}>{t('searchHint')}</p>}
-      {keyword !== '' && keyword.length < MIN_QUERY_LENGTH && <p className={css.muted}>{t('queryTooShort')}</p>}
-      {keyword.length > MAX_QUERY_LENGTH && <p className={css.muted}>{t('queryTooLong', { max: MAX_QUERY_LENGTH })}</p>}
+      {keyword === '' && <p className={ui.muted}>{t('searchHint')}</p>}
+      {keyword !== '' && keyword.length < MIN_QUERY_LENGTH && <p className={ui.muted}>{t('queryTooShort')}</p>}
+      {keyword.length > MAX_QUERY_LENGTH && <p className={ui.muted}>{t('queryTooLong', { max: MAX_QUERY_LENGTH })}</p>}
       {/* A first search shows the skeleton; a refinement dims the rows already on screen instead. */}
       {pending && rows === undefined && <ListSkeleton label={t('searching')} />}
-      {pending && rows !== undefined && <p role="status" className={css.visuallyHidden}>{t('searching')}</p>}
+      {pending && rows !== undefined && <p role="status" className={ui.visuallyHidden}>{t('searching')}</p>}
       {outcome?.status === 'failed' && (
-        <div className={css.failure}>
-          <p role="alert" className={css.error}><StateDot state="error" />{failureText(t, outcome.error)}</p>
+        <div className={ui.failure}>
+          <p role="alert" className={ui.error}><StateDot state="error" />{failureText(t, outcome.error)}</p>
           <Button variant="outline" size="sm" onClick={retry}>{t('retry')}</Button>
         </div>
       )}
       {answer !== undefined && answer.results.length === 0 && (
-        <p className={css.muted}>{t('noResults', { query: answer.query })}</p>
+        <p className={ui.muted}>{t('noResults', { query: answer.query })}</p>
       )}
       {rows !== undefined && rows.length > 0 && (
         <ResultList t={t} results={rows} keyword={keyword} busy={answer === undefined} loader={loader} renderAction={renderAction} />
