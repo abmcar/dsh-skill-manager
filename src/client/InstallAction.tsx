@@ -8,10 +8,11 @@
  * confirmations through {@link InstallConfirmations}, so an open dialog stays
  * put while its row scrolls away or moves in re-sorted results.
  */
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
-import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
+import { Button, StateDot, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ConfirmPanel } from './ConfirmPanel.tsx'
 import type { SkillManagerKey } from './locales.ts'
 import css from './InstallAction.module.css'
 
@@ -117,12 +118,16 @@ function failureText(t: InstallActionProps['t'], error: RpcError): string {
   }
 }
 
-function confirmationText(t: InstallActionProps['t'], name: string, confirmation: InstallConfirmation): string {
+/** Title, message and action label of a reinstall or Conflict dialog. */
+function confirmationCopy(t: InstallActionProps['t'], name: string, confirmation: InstallConfirmation): { title: string; message: string; confirmLabel: string } {
   const { folder } = confirmation
-  if (confirmation.reason === 'reinstall') return t('confirmReinstall', { name, folder })
-  return confirmation.owner.kind === 'managed'
+  if (confirmation.reason === 'reinstall') {
+    return { title: t('confirmReinstallTitle', { name }), message: t('confirmReinstall', { folder }), confirmLabel: t('reinstall') }
+  }
+  const message = confirmation.owner.kind === 'managed'
     ? t('confirmConflictManaged', { name, folder, owner: confirmation.owner.id })
     : t('confirmConflictUnmanaged', { name, folder })
+  return { title: t('confirmConflictTitle', { folder }), message, confirmLabel: t('confirmOverwrite') }
 }
 
 /** The Managed owner a Conflict confirmation names, which the Host checks is still the owner. */
@@ -170,19 +175,16 @@ function InstallConfirmation({ t, context, confirmation, returnFocus }: {
   const { result, store } = context
   return (
     <ConfirmPanel
-      title={t('confirmTitle')}
-      message={confirmationText(t, result.name, confirmation)}
-      confirmLabel={t('confirmOverwrite')}
+      {...confirmationCopy(t, result.name, confirmation)}
       cancelLabel={t('cancel')}
       closeLabel={t('close')}
       onConfirm={() => { startInstall(context, confirmation.reason, confirmedOwner(confirmation)) }}
       onCancel={() => { store.set(result.id, IDLE) }}
       danger
       returnFocus={returnFocus}
-    >
-      {/* The display name is not unique; the Skill ID says exactly which skill moves in. */}
-      <p className={css.skillId}>{result.id}</p>
-    </ConfirmPanel>
+      // The display name is not unique; the Skill ID says exactly which skill moves in.
+      detail={result.id}
+    />
   )
 }
 
@@ -223,36 +225,55 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   // Only the latest install call for a row may settle it.
   const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
   const actions = useRef<HTMLSpanElement>(null)
+  const reasonId = useId()
   const context = useMemo(() => ({ api, store, result, onInstalled }), [api, store, result, onInstalled])
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => { startInstall(context, overwrite, owner) }, [context])
 
-  const button = ROW_BUTTON
-  // Other Sources have no download on skills.sh (ADR-0001): show why instead of a working button.
+  // Other Sources have no download on skills.sh (ADR-0001): a blocked Install that says why, like Discover's.
   if (!result.installable) {
-    return <button type="button" style={button} disabled title={t('notInstallable')}>{t('install')}</button>
+    return (
+      <>
+        <Tooltip label={t('notInstallable')} side="bottom" portal delayMs={300}>
+          <Button variant="outline" size="sm" className={css.blocked} aria-disabled="true" aria-label={t('installTitle', { name: result.name })}
+            aria-describedby={reasonId}>
+            {t('install')}
+          </Button>
+        </Tooltip>
+        {/* DSH's Tooltip is visual only; screen readers get the reason from here. */}
+        <span id={reasonId} hidden>{t('notInstallable')}</span>
+      </>
+    )
   }
 
-  const muted = { opacity: 0.7, fontSize: 12 }
   return (
-    <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-      <span ref={actions} tabIndex={-1} data-install-actions={result.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-        {managed && state.status !== 'installing' && <span style={{ ...muted, color: 'var(--color-success, inherit)' }}>{t('installed')}</span>}
+    <span className={css.control}>
+      <span ref={actions} tabIndex={-1} data-install-actions={result.id} className={css.actions}>
+        {managed && state.status !== 'installing' && <Tag tone="success">{t('installed')}</Tag>}
         {state.status === 'installing'
-          ? <button type="button" style={button} disabled aria-busy="true">{t('installing')}</button>
-          : <button type="button" style={button} onClick={() => install()}>{managed ? t('reinstall') : t('install')}</button>}
+          ? (
+            <Button variant="outline" size="sm" disabled aria-busy="true" aria-label={t('installingTitle', { name: result.name })} icon={<StateDot state="ongoing" />}>
+              {t('installing')}
+            </Button>
+          )
+          : (
+            <Button variant={managed ? 'ghost' : 'outline'} size="sm" aria-label={t(managed ? 'reinstallTitle' : 'installTitle', { name: result.name })}
+              onClick={() => install()}>
+              {managed ? t('reinstall') : t('install')}
+            </Button>
+          )}
       </span>
       {/* A shared store's confirmations are the page's (InstallConfirmations); a lone control asks itself. */}
       {state.status === 'confirm' && shared === undefined && (
         <InstallConfirmation t={t} context={context} confirmation={state.confirmation} returnFocus={() => actions.current} />
       )}
       {state.status === 'failed' && (
-        <div role="alert" style={{ maxWidth: 360, fontSize: 12 }}>
-          {failureText(t, state.error)}{' '}
+        <span className={css.failure}>
+          <span role="alert" className={css.error}><StateDot state="error" />{failureText(t, state.error)}</span>
           {/* A reserved folder name never becomes installable by retrying. */}
           {state.error.code !== 'skill-manager/reserved-folder' && (
-            <button type="button" style={button} onClick={() => install(state.request.overwrite, state.request.owner)}>{t('retry')}</button>
+            <Button variant="outline" size="sm" aria-label={t('retryInstallTitle', { name: result.name })} onClick={() => install(state.request.overwrite, state.request.owner)}>{t('retry')}</Button>
           )}
-        </div>
+        </span>
       )}
     </span>
   )

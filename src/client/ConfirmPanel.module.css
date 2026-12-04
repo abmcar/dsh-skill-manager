@@ -6,6 +6,12 @@
   max-height: 100%;
 }
 
+/* A long skill or folder name in the title wraps instead of pushing the close button out of view. */
+.dialog h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .content {
   min-height: 0;
   overflow-y: auto;
@@ -33,4 +39,12 @@
 .danger {
   --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
   --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
+}
+
+.detail {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
 }

@@ -11,13 +11,13 @@
  * - `Modal` portals a `role="dialog"` named by `title` into `document.body`,
  *   closes on Escape, focuses `[data-modal-autofocus]` (else the first control)
  *   on open, and returns focus to the previously focused element on unmount.
- * - `Tooltip` exposes its label as the anchor's description.
+ * - `Tooltip` renders only its anchor: the real one adds no accessible description either.
  *
  * Typecheck runs against the real package's types, so a prop this double
  * accepts but the real atoms reject still fails the build.
  */
 import {
-  cloneElement, forwardRef, useEffect, useId, useLayoutEffect, useRef,
+  forwardRef, useEffect, useLayoutEffect, useRef,
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -51,14 +51,9 @@ export function StateDot({ state }: { state: string; size?: number; className?: 
   return <span aria-hidden="true" data-state-dot={state} />
 }
 
-export function Tooltip({ label, children }: { label: string | (() => string); children: ReactElement<{ 'aria-describedby'?: string }> } & Record<string, unknown>): ReactNode {
-  const id = useId()
-  return (
-    <>
-      {cloneElement(children, { 'aria-describedby': id })}
-      <span id={id} hidden>{typeof label === 'string' ? label : label()}</span>
-    </>
-  )
+/** Visual only, like the real rc.5 Tooltip in its default mode: it adds no accessible description. */
+export function Tooltip({ children }: { label: string | (() => string); children: ReactElement } & Record<string, unknown>): ReactNode {
+  return children
 }
 
 export function Modal({ open, onClose, title, closeLabel, description, children, footer }: {
