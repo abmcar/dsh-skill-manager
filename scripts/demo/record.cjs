@@ -8,13 +8,26 @@ const path = require('node:path')
 const DIR = __dirname
 const OUT = process.env.DEMO_OUT ?? path.join(process.cwd(), 'demo-video')
 const REPO = path.resolve(__dirname, '../..')
-const DSH_HOME = process.env.DSH_HOME ?? path.join(require('node:os').homedir(), '.dsh')
+// The recorder installs, updates and uninstalls skills: it only runs against an explicitly given, throwaway DSH home.
+const DSH_HOME = process.env.DSH_HOME
+if (DSH_HOME === undefined || DSH_HOME === '' || DSH_HOME === path.join(require('node:os').homedir(), '.dsh')) {
+  console.error('Set DSH_HOME to a throwaway DSH home (not ~/.dsh); see docs/demo.md.')
+  process.exit(2)
+}
+const skillsDir = path.join(DSH_HOME, 'skills')
+if (require('node:fs').existsSync(skillsDir) && require('node:fs').readdirSync(skillsDir).length > 0) {
+  console.error(`${skillsDir} is not empty; the demo starts from an empty skill directory (see docs/demo.md).`)
+  process.exit(2)
+}
 const PORT = 18790
 const W = 1280, H = 800
 const env = { ...process.env, DSH_HOME, FORCE_COLOR: '0', NO_COLOR: '1' }
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g')
-const clean = s => s.replace(ANSI, '').replace(/\r(?!\n)/g, '\n').split(process.env.HOME).join('~')
+// Also hides the WebUI launch token: it authenticates a browser for the life of the DSH process.
+const clean = s => s.replace(ANSI, '').replace(/\r(?!\n)/g, '\n').split(process.env.HOME).join('~').replace(/token=[\w-]+/g, 'token=••••••')
 let activePage
+/** The DSH WebUI process, stopped however the recording ends. */
+let server
 const sleep = ms => new Promise(r => setTimeout(r, ms * 1.25))
 
 const overlay = () => {
@@ -78,17 +91,25 @@ const overlay = () => {
   const termPage = async () => { await page.goto('file://' + path.join(DIR, 'term.html')); await page.mouse.move(W + 10, H + 10) }
   const run = async (display, cmd, args, opts = {}) => {
     await page.evaluate(c => window.term.prompt(c), display)
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const p = spawn(cmd, args, { env, cwd: opts.cwd ?? REPO })
+      if (opts.server) server = p
       let all = ''
       let done = false
       const on = d => {
+        opts.raw?.(d.toString())
         const chunk = clean(d.toString()); all += chunk
         if (!done) page.evaluate(c => window.term.write(c), chunk).catch(() => {})
         if (opts.until && opts.until.test(all) && !done) { done = true; resolve({ p, all }) }
       }
       p.stdout.on('data', on); p.stderr.on('data', on)
-      p.on('close', () => { if (!done) resolve({ p, all }) })
+      p.on('error', error => { if (!done) { done = true; reject(error) } })
+      p.on('close', (code, signal) => {
+        if (done) return
+        // A check that fails must not end in a recording that says everything passed.
+        if (opts.check && (code !== 0 || signal !== null)) reject(new Error(`${display} exited with ${signal ?? code}`))
+        else resolve({ p, all })
+      })
     })
   }
 
@@ -98,13 +119,15 @@ const overlay = () => {
   await sleep(3500)
   await cap('第 1 步：用 DSH 自带的插件命令安装插件（直接从 GitHub 仓库安装）')
   await sleep(1500)
-  await run('dsh plugin --profile web add github:abmcar/dsh-skill-manager', 'dsh', ['plugin', '--profile', 'web', 'add', 'github:abmcar/dsh-skill-manager'])
+  await run('dsh plugin --profile web add github:abmcar/dsh-skill-manager', 'dsh', ['plugin', '--profile', 'web', 'add', 'github:abmcar/dsh-skill-manager'], { check: true })
   await sleep(2500)
   await cap('peer 依赖提示无害：DSH 运行时会把这些平台包注入给插件')
   await sleep(3500)
   await cap('启动 DSH WebUI')
-  const web = await run('dsh web --port 18790', 'dsh', ['--profile', 'web', '--no-open', '--port', String(PORT)], { until: /token=\S+/ })
-  const url = web.all.match(/http:\/\/\S+token=\S+/)[0]
+  // The raw output keeps the token for page.goto; the terminal shows it masked.
+  let rawStart = ''
+  await run('dsh web --port 18790', 'dsh', ['--profile', 'web', '--no-open', '--port', String(PORT)], { until: /token=\S+/, server: true, raw: chunk => { rawStart += chunk } })
+  const url = rawStart.match(/http:\/\/\S+token=\S+/)[0]
   await sleep(2500)
 
   // ===== 2. Open the Skills page =====
@@ -181,7 +204,7 @@ const overlay = () => {
   await sleep(2000)
   await termPage(); await cap('第 5 步：更新检查。先在终端里构造一个“有可用更新”的场景')
   await sleep(1000)
-  await run('node scripts/stage-update-available.mjs anthropics/skills/docx', 'node', ['scripts/stage-update-available.mjs', 'anthropics/skills/docx'])
+  await run('node scripts/stage-update-available.mjs anthropics/skills/docx', 'node', ['scripts/stage-update-available.mjs', 'anthropics/skills/docx'], { check: true })
   await sleep(2500)
   await cap('脚本只改清单里记录的版本哈希，相当于 skills.sh 上的 docx 发布了新版本')
   await sleep(3500)
@@ -205,7 +228,11 @@ const overlay = () => {
   const plan = dialog(/个技能/)
   await plan.waitFor(); await sleep(4000)
   await click(plan.getByText('更新', { exact: true }))
-  await page.getByRole('status', { name: '全部更新结果' }).waitFor(); await sleep(2500)
+  // Only a successful update may lead to the next caption.
+  const summary = page.getByRole('status', { name: '全部更新结果' })
+  await summary.waitFor()
+  if (!(await summary.textContent()).includes('已更新 1 个，0 个未更新')) throw new Error(`Update all did not succeed: ${await summary.textContent()}`)
+  await page.locator('li[aria-label="anthropics/skills/docx"]').getByText('有更新').waitFor({ state: 'detached' }); await sleep(2500)
   await cap('更新完成：docx 的“有更新”标签和更新数都消失了')
   await sleep(4000)
 
@@ -226,13 +253,14 @@ const overlay = () => {
   await sleep(1200)
   await run('ls $DSH_HOME/skills', 'sh', ['-c', 'ls "$DSH_HOME/skills"'])
   await sleep(1500)
-  await run('pnpm test', 'pnpm', ['test'])
+  await run('pnpm test', 'pnpm', ['test'], { check: true })
   await sleep(2000)
-  await run('pnpm typecheck && pnpm lint', 'sh', ['-c', 'pnpm typecheck && pnpm lint'])
+  await run('pnpm typecheck && pnpm lint', 'sh', ['-c', 'pnpm typecheck && pnpm lint'], { check: true })
   await cap('全部测试、类型检查和 lint 通过。仓库：github.com/abmcar/dsh-skill-manager')
   await sleep(6000)
 
-  web.p.kill()
   await page.close(); await ctx.close(); await browser.close()
   console.log('video:', await page.video().path())
-})().catch(async e => { console.error(e); try { await activePage?.screenshot({ path: path.join(OUT, "fail.png") }) } catch {} process.exit(1) })
+})().catch(async e => { console.error(e); try { await activePage?.screenshot({ path: path.join(OUT, "fail.png") }) } catch {} process.exitCode = 1 })
+  // Free port 18790 for the next attempt, whether the recording finished or failed.
+  .finally(() => { server?.kill() })

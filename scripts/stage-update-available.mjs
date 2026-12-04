@@ -6,17 +6,18 @@
 //
 // Usage: node scripts/stage-update-available.mjs <skill-id>
 // Reads $DSH_HOME/skills/.skill-manager.json (default ~/.dsh/skills).
-import { createHash } from 'node:crypto'
-import { readFile, rename, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 
 const id = process.argv[2]
 if (id === undefined) {
   console.error('usage: node scripts/stage-update-available.mjs <skill-id>')
   process.exit(2)
 }
-const dshHome = process.env.DSH_HOME !== undefined && process.env.DSH_HOME !== '' ? process.env.DSH_HOME : join(homedir(), '.dsh')
+// The same resolution the plugin uses for the DSH skill directory (ADR-0003).
+const dshHome = resolveDshHome(undefined, process.env)
 const file = join(dshHome, 'skills', '.skill-manager.json')
 const manifest = JSON.parse(await readFile(file, 'utf8'))
 const skill = manifest.skills.find(entry => entry.id === id)
@@ -26,8 +27,14 @@ if (skill === undefined) {
 }
 const before = skill.snapshotHash
 skill.snapshotHash = createHash('sha256').update(`stale snapshot of ${id}`).digest('hex')
-const temp = `${file}.stage.tmp`
-await writeFile(temp, `${JSON.stringify(manifest, null, 2)}\n`)
-await rename(temp, file)
+// A unique sibling created exclusively, as writeManifest does: never truncates or follows an existing file.
+const temp = `${file}.${randomUUID()}.stage.tmp`
+try {
+  await writeFile(temp, `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' })
+  await rename(temp, file)
+} catch (error) {
+  await rm(temp, { force: true })
+  throw error
+}
 console.log(`${id}: recorded Snapshot hash ${before.slice(0, 12)}… → ${skill.snapshotHash.slice(0, 12)}…`)
-console.log('Run "Check for updates" in Settings → Skill Manager to see "Update available".')
+console.log('Run 检查更新 (Check for updates) in Settings → 技能 (Skills) to see 有更新 (Update available).')

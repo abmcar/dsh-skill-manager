@@ -35,7 +35,7 @@ echo '<!-- my local note -->' >> "$DSH_HOME/skills/pdf/SKILL.md"
 
 ## Recording it again
 
-Use a throwaway DSH home so the demo starts from an empty skill directory, with the plugin not yet installed in its `web` profile and nothing listening on port 18790:
+The recorder installs, updates and uninstalls skills, so it refuses to run unless `DSH_HOME` names a throwaway DSH home (never `~/.dsh`) whose skill directory is empty, with the plugin not yet installed in its `web` profile and nothing listening on port 18790:
 
 ```bash
 export DSH_HOME=~/dsh-demo-home
@@ -50,4 +50,4 @@ The script needs Playwright with Chromium (set `PLAYWRIGHT_MODULE` to its path i
 ffmpeg -i demo-video/*.webm -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart dsh-skill-manager-demo.mp4
 ```
 
-The browser context uses the `zh-CN` locale, which DSH follows when no language is saved. The first WebUI visit in a fresh DSH home shows a preview notice and may show a sign-in prompt; the script dismisses them. No API key is needed for anything the demo shows.
+Terminal output shows the WebUI launch token masked; a failing install, staging step or check stops the recording, and the DSH process is stopped however the run ends. The browser context uses the `zh-CN` locale, which DSH follows when no language is saved. The first WebUI visit in a fresh DSH home shows a preview notice and may show a sign-in prompt; the script dismisses them. No API key is needed for anything the demo shows.
