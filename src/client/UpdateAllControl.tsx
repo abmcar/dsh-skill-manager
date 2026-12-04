@@ -128,6 +128,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
           returnFocus={() => opener.current}
           onConfirm={() => run(state.skills)}
           onCancel={() => setState({ status: 'idle' })}
+          {...state.skills.some(entry => isEdited(entry.local)) ? { warning: t('updateAllEditsWarning') } : {}}
         >
           <ul style={{ margin: '0 0 6px', paddingLeft: 16 }}>
             {state.skills.map(entry => (
@@ -137,7 +138,6 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
               </li>
             ))}
           </ul>
-          {state.skills.some(entry => isEdited(entry.local)) && <p style={{ margin: '0 0 6px' }}>{t('updateAllEditsWarning')}</p>}
         </ConfirmPanel>
       )}
       {state.status === 'failed' && (

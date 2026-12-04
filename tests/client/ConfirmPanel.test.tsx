@@ -45,4 +45,27 @@ describe('ConfirmPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Row docx'))
   })
+
+  it('ignores a quick second click on a dialog that just took over from the one before', () => {
+    let removed: string[] = []
+    function Removing({ name }: { readonly name: string }) {
+      const [open, setOpen] = useState(true)
+      return open
+        ? <ConfirmPanel title={`Remove ${name}?`} message="" confirmLabel="Remove" cancelLabel="Cancel" closeLabel="Close"
+            onConfirm={() => { removed = [...removed, name]; setOpen(false) }} onCancel={() => setOpen(false)} />
+        : null
+    }
+    vi.useFakeTimers({ toFake: ['performance'] })
+    try {
+      render(<><Removing name="pdf" /><Removing name="docx" /></>)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+      expect(removed).toEqual(['pdf'])
+      vi.advanceTimersByTime(600)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+      expect(removed).toEqual(['pdf', 'docx'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

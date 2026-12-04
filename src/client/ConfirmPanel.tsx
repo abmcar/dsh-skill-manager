@@ -26,6 +26,9 @@ const subscribe = (listener: () => void): (() => void) => {
 }
 const notify = (): void => { for (const listener of listeners) listener() }
 
+/** How long a dialog that waited in line ignores its action button after appearing. */
+export const HANDOFF_GUARD_MS = 500
+
 /** Props of {@link ConfirmPanel}. */
 export interface ConfirmPanelProps {
   /** Dialog title and accessible name. */
@@ -46,7 +49,9 @@ export interface ConfirmPanelProps {
    * action area stands in for it.
    */
   readonly returnFocus?: () => HTMLElement | null | undefined
-  /** Extra content under the message, such as the list of affected skills. */
+  /** A consequence to stress (lost local edits), shown and announced right after the message. */
+  readonly warning?: string
+  /** Extra content under the message, such as the list of affected skills; not announced on the buttons. */
   readonly children?: ReactNode
 }
 
@@ -56,10 +61,14 @@ export interface ConfirmPanelProps {
  * @returns a body-portaled DSH dialog, or nothing while another confirmation is shown.
  */
 export function ConfirmPanel({
-  title, message, confirmLabel, cancelLabel, closeLabel, onConfirm, onCancel, danger = false, returnFocus, children,
+  title, message, confirmLabel, cancelLabel, closeLabel, onConfirm, onCancel, danger = false, returnFocus, warning, children,
 }: ConfirmPanelProps): ReactNode {
   const messageId = useId()
+  const warningId = useId()
+  const describedBy = warning === undefined ? messageId : `${messageId} ${warningId}`
   const [token] = useState(() => ({}))
+  /** Whether another confirmation was showing when this one arrived. */
+  const waited = useRef(false)
   // The latest callback, read when the dialog closes.
   const target = useRef(returnFocus)
   useLayoutEffect(() => { target.current = returnFocus })
@@ -73,6 +82,7 @@ export function ConfirmPanel({
       ;(area?.querySelector<HTMLElement>('button:not(:disabled)') ?? area)?.focus()
     }
     queue.push(token)
+    waited.current = queue[0] !== token
     notify()
     return () => {
       queue.splice(queue.indexOf(token), 1)
@@ -82,6 +92,14 @@ export function ConfirmPanel({
     }
   }, [token])
   const shown = useSyncExternalStore(subscribe, () => queue[0] === token)
+  // A dialog that waited behind another ignores clicks on its action for a moment after it appears,
+  // so the second click of a double-click on the previous dialog cannot confirm this one.
+  const shownAt = useRef<number | undefined>(undefined)
+  useLayoutEffect(() => { if (shown) shownAt.current = performance.now() }, [shown])
+  const confirm = (): void => {
+    if (waited.current && (shownAt.current === undefined || performance.now() - shownAt.current < HANDOFF_GUARD_MS)) return
+    onConfirm()
+  }
   return (
     <Modal
       open={shown}
@@ -94,13 +112,14 @@ export function ConfirmPanel({
       footer={(
         <>
           {/* Focus starts on the safe choice, which also announces what is at stake. */}
-          <Button variant="outline" data-modal-autofocus aria-describedby={messageId} onClick={onCancel}>{cancelLabel}</Button>
-          <Button variant="primary" className={danger ? css.danger : undefined} aria-describedby={messageId} onClick={onConfirm}>{confirmLabel}</Button>
+          <Button variant="outline" data-modal-autofocus aria-describedby={describedBy} onClick={onCancel}>{cancelLabel}</Button>
+          <Button variant="primary" className={danger ? css.danger : undefined} aria-describedby={describedBy} onClick={confirm}>{confirmLabel}</Button>
         </>
       )}
     >
-      <div id={messageId} className={danger ? css.message : `${css.message as string} ${css.afterTitle as string}`}>
-        <p>{message}</p>
+      <div className={danger ? css.message : `${css.message as string} ${css.afterTitle as string}`}>
+        <p id={messageId}>{message}</p>
+        {warning !== undefined && <p id={warningId}>{warning}</p>}
         {children}
       </div>
     </Modal>
