@@ -25,6 +25,12 @@ Requires DSH `>=0.2.2-rc.5 <0.3.0` and Node `>=24.9.0`. Open the WebUI, then Set
 - **Update one or all.** Each update asks first and warns about local edits. Update all lists every affected skill in one confirmation, continues past failures, and ends with a per-skill summary and Retry. A failed update keeps the previous version.
 - **Uninstall** after confirming, which removes both the folder and its record.
 
+## Demo video
+
+[![Demo video: the Skills page in DSH's Settings, searching skills.sh for "pdf". Click to play.](docs/demo/poster.png)](docs/demo/dsh-skill-manager-demo.mp4)
+
+**[▶ Watch the demo (3:32, MP4)](docs/demo/dsh-skill-manager-demo.mp4)**: plugin install, instant search, install (with a Conflict), DSH picking the skills up, update check with an Update available case, Update all, uninstall and the test run, in DSH's zh locale with Chinese captions. The shot script, how the Update available case is staged and how to record it again are in [docs/demo.md](docs/demo.md).
+
 ## Screenshots
 
 Taken from DSH 0.2.2-rc.5's WebUI (zh locale) with this plugin installed. The DSH skill directory path is blurred.

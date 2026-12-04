@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Terminal</title>
+<style>
+  html,body{margin:0;height:100%;background:#2b2d31;font-family:-apple-system,"PingFang SC",sans-serif}
+  .win{position:absolute;inset:36px 48px 110px 48px;background:#1e1f22;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden;display:flex;flex-direction:column}
+  .bar{height:34px;background:#323338;display:flex;align-items:center;padding:0 14px;gap:8px;color:#aaa;font-size:13px}
+  .dot{width:12px;height:12px;border-radius:50%}
+  .title{flex:1;text-align:center;margin-right:60px}
+  pre{flex:1;margin:0;padding:16px 20px;color:#e6e6e6;font:15px/1.45 "SF Mono",Menlo,monospace;white-space:pre-wrap;word-break:break-all;overflow:hidden}
+  .p{color:#7ee787}.c{color:#fff;font-weight:600}.cur{background:#e6e6e6;color:#1e1f22}
+</style></head>
+<body><div class="win"><div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title">zsh — dsh-skill-manager demo</span></div><pre id="o"></pre></div>
+<script>
+const o = document.getElementById('o')
+const cur = document.createElement('span'); cur.className = 'cur'; cur.textContent = ' '
+o.appendChild(cur)
+function add(node){ o.insertBefore(node, cur); trim() }
+function trim(){ while (o.scrollHeight > o.clientHeight && o.firstChild !== cur) o.removeChild(o.firstChild) }
+window.term = {
+  async prompt(cmd, delay = 45){
+    const p = document.createElement('span'); p.className = 'p'; p.textContent = '❯ '; add(p)
+    const c = document.createElement('span'); c.className = 'c'; add(c)
+    for (const ch of cmd){ c.textContent += ch; await new Promise(r => setTimeout(r, delay)) }
+    add(document.createTextNode('\n'))
+  },
+  write(text){ add(document.createTextNode(text)) },
+  clear(){ while (o.firstChild !== cur) o.removeChild(o.firstChild) },
+}
+</script></body></html>
