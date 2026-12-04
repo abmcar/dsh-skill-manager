@@ -161,7 +161,8 @@
 }
 
 .resultText {
-  flex: 1;
+  /* Wraps under a long Skill ID instead of shrinking beside it. */
+  flex: 1 1 160px;
   min-width: 0;
   color: var(--dsw-alias-label-secondary);
 }

@@ -270,12 +270,14 @@ describe('InstalledList updates', () => {
 
   it('shows a failed check without changing the list', async () => {
     renderList({
-      list: () => ok({ skills: [row('a/b/pdf', 'unchanged', checked('up-to-date'))] }),
+      list: () => ok({ skills: [row('a/b/pdf', 'unchanged', checked('update-available'))] }),
       checkUpdates: () => ({ ok: false, error: { code: 'skill-manager/manifest', message: 'bad manifest' } }),
     })
     fireEvent.click(await screen.findByRole('button', { name: en.checkUpdates }))
     expect((await screen.findByRole('alert')).textContent).toContain('bad manifest')
-    expect(screen.getByRole('listitem', { name: 'a/b/pdf' }).textContent).not.toContain(en.remoteUpdateAvailable)
+    const pdf = screen.getByRole('listitem', { name: 'a/b/pdf' })
+    expect(pdf.textContent).toContain(en.remoteUpdateAvailable)
+    expect(within(pdf).getByRole('button', { name: /^Update (?!all)/ })).toBeTruthy()
   })
 
   it('confirms an update, warning about local edits; Cancel sends nothing more', async () => {
@@ -303,8 +305,10 @@ describe('InstalledList updates', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: /^Update (?!all)/ }))
     fireEvent.click(await screen.findByRole('button', { name: en.confirmUpdate }))
-    await vi.waitFor(() => expect(screen.queryByText(en.remoteUpdateAvailable)).toBeNull())
-    expect(screen.queryByRole('button', { name: /^Update (?!all)/ })).toBeNull()
+    await vi.waitFor(() => expect(within(screen.getByRole('listitem', { name: 'a/b/pdf' })).getByRole('button', { name: /^Uninstall / })).toBeTruthy())
+    const pdf = screen.getByRole('listitem', { name: 'a/b/pdf' })
+    expect(pdf.textContent).not.toContain(en.remoteUpdateAvailable)
+    expect(within(pdf).queryByRole('button', { name: /^Update (?!all)/ })).toBeNull()
     expect(calls.filter(entry => entry.method === 'update').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf' }, { id: 'a/b/pdf', confirmed: true }])
     expect(onChanged).toHaveBeenCalled()
   })
