@@ -40,6 +40,8 @@ export type SkillManagerKey =
   | 'confirmReinstallTitle'
   | 'confirmConflictTitle'
   | 'installTitle'
+  | 'installingTitle'
+  | 'retryInstallTitle'
   | 'reinstallTitle'
   | 'resultMeta'
   | 'confirmReinstall'
@@ -107,7 +109,7 @@ export const en: Record<SkillManagerKey, string> = {
   retry: 'Retry',
   searchTitle: 'Search skills on skills.sh',
   searchLabel: 'Search skills',
-  searchPlaceholder: 'Search skills on skills.sh',
+  searchPlaceholder: 'Search skills',
   searchHint: 'Type a keyword to find skills on skills.sh.',
   queryTooShort: 'Type at least 2 characters.',
   queryTooLong: 'Keywords can be at most {max} characters.',
@@ -134,6 +136,8 @@ export const en: Record<SkillManagerKey, string> = {
   confirmReinstallTitle: 'Reinstall "{name}"?',
   confirmConflictTitle: 'Replace the "{folder}" folder?',
   installTitle: 'Install {name}',
+  installingTitle: 'Installing {name}',
+  retryInstallTitle: 'Retry installing {name}',
   reinstallTitle: 'Reinstall {name}',
   resultMeta: '{source} · {installs}',
   confirmReinstall: 'The {folder} folder is replaced with the latest version from skills.sh, and any local edits in it are lost.',
@@ -202,7 +206,7 @@ export const zh: Record<SkillManagerKey, string> = {
   retry: '重试',
   searchTitle: '搜索 skills.sh 上的技能',
   searchLabel: '搜索技能',
-  searchPlaceholder: '搜索 skills.sh 上的技能',
+  searchPlaceholder: '搜索技能',
   searchHint: '输入关键词，从 skills.sh 查找技能',
   queryTooShort: '至少输入 2 个字符',
   queryTooLong: '关键词最多 {max} 个字符',
@@ -229,6 +233,8 @@ export const zh: Record<SkillManagerKey, string> = {
   confirmReinstallTitle: '重新安装「{name}」？',
   confirmConflictTitle: '替换文件夹「{folder}」？',
   installTitle: '安装 {name}',
+  installingTitle: '正在安装 {name}',
+  retryInstallTitle: '重试安装 {name}',
   reinstallTitle: '重新安装 {name}',
   resultMeta: '{source} · {installs}',
   confirmReinstall: '文件夹 {folder} 会换成 skills.sh 上的最新版本，其中的本地修改会丢失',

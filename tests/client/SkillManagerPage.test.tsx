@@ -115,7 +115,7 @@ describe('SkillManagerPage installed markers', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
     const first = await screen.findByRole('listitem', { name: 'o/r/s0' })
     fireEvent.click(within(first).getByRole('button', { name: /^Install\b/ }))
-    expect(within(first).getByRole('button', { name: en.installing })).toBeTruthy()
+    expect(within(first).getByRole('button', { name: 'Installing o/r/s0' })).toBeTruthy()
     const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
     viewport.scrollTop = 30 * ROW_HEIGHT
     fireEvent.scroll(viewport)
@@ -123,7 +123,7 @@ describe('SkillManagerPage installed markers', () => {
     viewport.scrollTop = 0
     fireEvent.scroll(viewport)
     const back = await screen.findByRole('listitem', { name: 'o/r/s0' })
-    expect(within(back).getByRole('button', { name: en.installing })).toBeTruthy()
+    expect(within(back).getByRole('button', { name: 'Installing o/r/s0' })).toBeTruthy()
     expect(call.mock.calls.filter(([method]) => method === 'install')).toHaveLength(1)
   })
 

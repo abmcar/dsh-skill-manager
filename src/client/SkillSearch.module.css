@@ -140,7 +140,7 @@
   color: var(--dsw-alias-label-tertiary);
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
 }
 
 .descriptionNote {
@@ -156,6 +156,13 @@
   color: var(--dsw-alias-link);
   font: inherit;
   cursor: pointer;
+}
+
+@media (hover: hover) {
+  .textButton:hover {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
 }
 
 .textButton:focus-visible {

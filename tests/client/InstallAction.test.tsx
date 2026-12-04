@@ -57,8 +57,8 @@ describe('InstallAction', () => {
     const { api, payloads } = fakeApi(new Promise(resolve => { finish = resolve }))
     const onInstalled = renderAction(api)
 
-    fireEvent.click(screen.getByRole('button', { name: /^Install\b/ }))
-    const pending = screen.getByRole('button', { name: 'Installing…' }) as HTMLButtonElement
+    fireEvent.click(screen.getByRole('button', { name: 'Install PDF' }))
+    const pending = screen.getByRole('button', { name: 'Installing PDF' }) as HTMLButtonElement
     expect(pending.disabled).toBe(true)
 
     finish(installed)
@@ -71,14 +71,14 @@ describe('InstallAction', () => {
     const { api } = fakeApi()
     renderAction(api, true)
     expect(screen.getByText('Installed')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^Install\b/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /^Reinstall / })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Install PDF' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reinstall PDF' })).toBeTruthy()
   })
 
   it('asks before a reinstall overwrites, and Cancel sends nothing more', async () => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'reinstall', folder: 'pdf' } })
     renderAction(api, true)
-    fireEvent.click(screen.getByRole('button', { name: /^Reinstall / }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reinstall PDF' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(dialog.getAttribute('aria-label')).toBe(t('confirmReinstallTitle', { name: 'PDF' }))
@@ -92,7 +92,7 @@ describe('InstallAction', () => {
   it('reinstalls with the reinstall intent once confirmed', async () => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'reinstall', folder: 'pdf' } }, installed)
     const onInstalled = renderAction(api, true)
-    fireEvent.click(screen.getByRole('button', { name: /^Reinstall / }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reinstall PDF' }))
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.reinstall }))
     await vi.waitFor(() => expect(onInstalled).toHaveBeenCalled())
     expect(payloads).toEqual([{ id: result.id }, { id: result.id, overwrite: 'reinstall' }])
@@ -104,7 +104,7 @@ describe('InstallAction', () => {
   ])('explains a Conflict with %s and confirms with the conflict intent', async (_, owner, text, confirmed) => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner } }, installed)
     renderAction(api)
-    fireEvent.click(screen.getByRole('button', { name: /^Install\b/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install PDF' }))
     expect((await screen.findByRole('dialog')).textContent).toContain(text)
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.confirmOverwrite }))
     expect(await screen.findByText('Installed')).toBeTruthy()
@@ -119,9 +119,9 @@ describe('InstallAction', () => {
   ] as const)('shows %s in place with a retry', async (code, text) => {
     const { api, payloads } = fakeApi({ ok: false, error: { code, message: 'why' } }, installed)
     renderAction(api)
-    fireEvent.click(screen.getByRole('button', { name: /^Install\b/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install PDF' }))
     expect((await screen.findByRole('alert')).textContent).toContain(text)
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry installing PDF' }))
     expect(await screen.findByText('Installed')).toBeTruthy()
     expect(payloads).toHaveLength(2)
   })
@@ -130,7 +130,7 @@ describe('InstallAction', () => {
     let finish: (value: RpcResult<InstallResult>) => void = () => {}
     const { api } = fakeApi(new Promise(resolve => { finish = resolve }))
     const onInstalled = renderAction(api)
-    fireEvent.click(screen.getByRole('button', { name: /^Install\b/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install PDF' }))
     onInstalled.unmount()
     finish(installed)
     await vi.waitFor(() => expect(onInstalled).toHaveBeenCalledWith(skill))
@@ -139,14 +139,14 @@ describe('InstallAction', () => {
   it('shows a transport failure in place', async () => {
     const { api } = fakeApi(new Error('HTTP 403'))
     renderAction(api)
-    fireEvent.click(screen.getByRole('button', { name: /^Install\b/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install PDF' }))
     expect((await screen.findByRole('alert')).textContent).toContain('HTTP 403')
   })
 
   it('blocks Install with a reason for a result that is not Installable', () => {
     const { api, payloads } = fakeApi()
     render(<InstallAction t={t} api={api} result={{ ...result, id: 'mintlify.com/x', source: 'mintlify.com', installable: false }} managed={false} onInstalled={vi.fn<(skill: ManagedSkill) => void>()} />)
-    const button = screen.getByRole('button', { name: /^Install\b/ })
+    const button = screen.getByRole('button', { name: 'Install PDF' })
     expect(button.getAttribute('aria-disabled')).toBe('true')
     // Its tooltip says why, as on DSH's Discover tab.
     expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(en.notInstallable)
@@ -157,7 +157,7 @@ describe('InstallAction', () => {
   it('focuses Cancel in a confirmation, and Escape cancels it', async () => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'reinstall', folder: 'pdf' } })
     renderAction(api, true)
-    const opener = screen.getByRole('button', { name: /^Reinstall / })
+    const opener = screen.getByRole('button', { name: 'Reinstall PDF' })
     opener.focus()
     fireEvent.click(opener)
     await screen.findByRole('dialog')
@@ -172,7 +172,7 @@ describe('InstallAction', () => {
   it('confirms in a DSH dialog with an outlined Cancel and a primary action', async () => {
     const { api } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'reinstall', folder: 'pdf' } })
     renderAction(api, true)
-    fireEvent.click(screen.getByRole('button', { name: /^Reinstall / }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reinstall PDF' }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(within(dialog).getByRole('button', { name: 'Cancel' }).dataset.variant).toBe('outline')
@@ -182,8 +182,8 @@ describe('InstallAction', () => {
   it('offers no retry for a reserved folder name', async () => {
     const { api } = fakeApi({ ok: false, error: { code: 'skill-manager/reserved-folder', message: 'reserved' } })
     renderAction(api)
-    fireEvent.click(screen.getByRole('button', { name: /^Install\b/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install PDF' }))
     await screen.findByRole('alert')
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry installing PDF' })).toBeNull()
   })
 })

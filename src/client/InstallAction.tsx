@@ -118,12 +118,16 @@ function failureText(t: InstallActionProps['t'], error: RpcError): string {
   }
 }
 
-function confirmationText(t: InstallActionProps['t'], confirmation: InstallConfirmation): string {
+/** Title, message and action label of a reinstall or Conflict dialog. */
+function confirmationCopy(t: InstallActionProps['t'], name: string, confirmation: InstallConfirmation): { title: string; message: string; confirmLabel: string } {
   const { folder } = confirmation
-  if (confirmation.reason === 'reinstall') return t('confirmReinstall', { folder })
-  return confirmation.owner.kind === 'managed'
+  if (confirmation.reason === 'reinstall') {
+    return { title: t('confirmReinstallTitle', { name }), message: t('confirmReinstall', { folder }), confirmLabel: t('reinstall') }
+  }
+  const message = confirmation.owner.kind === 'managed'
     ? t('confirmConflictManaged', { folder, owner: confirmation.owner.id })
     : t('confirmConflictUnmanaged', { folder })
+  return { title: t('confirmConflictTitle', { folder }), message, confirmLabel: t('confirmOverwrite') }
 }
 
 /** The Managed owner a Conflict confirmation names, which the Host checks is still the owner. */
@@ -171,9 +175,7 @@ function InstallConfirmation({ t, context, confirmation, returnFocus }: {
   const { result, store } = context
   return (
     <ConfirmPanel
-      title={confirmation.reason === 'reinstall' ? t('confirmReinstallTitle', { name: result.name }) : t('confirmConflictTitle', { folder: confirmation.folder })}
-      message={confirmationText(t, confirmation)}
-      confirmLabel={confirmation.reason === 'reinstall' ? t('reinstall') : t('confirmOverwrite')}
+      {...confirmationCopy(t, result.name, confirmation)}
       cancelLabel={t('cancel')}
       closeLabel={t('close')}
       onConfirm={() => { startInstall(context, confirmation.reason, confirmedOwner(confirmation)) }}
@@ -244,7 +246,7 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
         {managed && state.status !== 'installing' && <Tag tone="success">{t('installed')}</Tag>}
         {state.status === 'installing'
           ? (
-            <Button variant="outline" size="sm" disabled aria-busy="true" icon={<StateDot state="ongoing" />}>
+            <Button variant="outline" size="sm" disabled aria-busy="true" aria-label={t('installingTitle', { name: result.name })} icon={<StateDot state="ongoing" />}>
               {t('installing')}
             </Button>
           )
@@ -264,7 +266,7 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
           <span role="alert" className={css.error}><StateDot state="error" />{failureText(t, state.error)}</span>
           {/* A reserved folder name never becomes installable by retrying. */}
           {state.error.code !== 'skill-manager/reserved-folder' && (
-            <Button variant="outline" size="sm" onClick={() => install(state.request.overwrite, state.request.owner)}>{t('retry')}</Button>
+            <Button variant="outline" size="sm" aria-label={t('retryInstallTitle', { name: result.name })} onClick={() => install(state.request.overwrite, state.request.owner)}>{t('retry')}</Button>
           )}
         </span>
       )}
