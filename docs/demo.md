@@ -1,6 +1,6 @@
 # Demo video
 
-A 3 to 4 minute walkthrough of the Skill Manager in DSH 0.2.2-rc.5's WebUI, in the zh locale with Chinese captions. It is recorded by [`scripts/demo/record.cjs`](../scripts/demo/record.cjs): every terminal command really runs (its output is streamed into a terminal-styled page), and every WebUI step is a real click in DSH. The DSH skill directory path is blurred.
+A 3 to 4 minute walkthrough of the Skill Manager in DSH 0.2.2-rc.5's WebUI, in the zh locale with Chinese captions. It is recorded by [`scripts/demo/record.cjs`](../scripts/demo/record.cjs): every terminal command really runs (its output is streamed into a terminal-styled page), and every WebUI step is a real click in DSH. The DSH skill directory path is blurred. The current cut is [`docs/demo/dsh-skill-manager-demo.mp4`](demo/dsh-skill-manager-demo.mp4).
 
 ## Shot script
 
