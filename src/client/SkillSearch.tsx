@@ -145,9 +145,9 @@ function ResultRow({ t, result, description, retry, action }: {
 /** DSH's list skeleton for a first search that has no rows yet. */
 function ListSkeleton({ label }: { readonly label: string }): ReactNode {
   return (
-    <div role="status" aria-busy="true">
+    <div role="status">
       <span className={css.visuallyHidden}>{label}</span>
-      <ul className={css.list}>
+      <ul className={css.list} aria-busy="true">
       {[0, 1, 2, 3].map(index => (
         <li key={index} className={css.card} aria-hidden="true">
           <span className={`${css.icon as string} ${css.skeletonFill as string}`} />

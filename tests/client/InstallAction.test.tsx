@@ -106,6 +106,9 @@ describe('InstallAction', () => {
     renderAction(api)
     fireEvent.click(screen.getByRole('button', { name: 'Install PDF' }))
     expect((await screen.findByRole('dialog')).textContent).toContain(text)
+    // Cancel, focused first, announces which skill would move in.
+    const described = (screen.getByRole('button', { name: 'Cancel' }).getAttribute('aria-describedby') ?? '').split(' ')
+    expect(described.map(id => document.getElementById(id)?.textContent).join(' ')).toContain(result.id)
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.confirmOverwrite }))
     expect(await screen.findByText('Installed')).toBeTruthy()
     expect(payloads).toEqual([{ id: result.id }, confirmed])

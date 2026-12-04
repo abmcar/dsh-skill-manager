@@ -70,6 +70,7 @@
 
 .card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   margin: 0 -8px;
@@ -101,7 +102,8 @@
   flex: 1;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
+  /* On a narrow card the action (or an install failure) wraps under the text instead of squeezing it away. */
+  min-width: min(160px, 100%);
 }
 
 .title {
@@ -182,6 +184,8 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
 
 .skeletonFill {

@@ -51,6 +51,8 @@ export interface ConfirmPanelProps {
   readonly returnFocus?: () => HTMLElement | null | undefined
   /** A consequence to stress (lost local edits), shown and announced right after the message. */
   readonly warning?: string
+  /** An identifier the user needs to tell this dialog from a similar one (the incoming Skill ID), shown in code style and announced. */
+  readonly detail?: string
   /** Extra content under the message, such as the list of affected skills; not announced on the buttons. */
   readonly children?: ReactNode
 }
@@ -61,11 +63,12 @@ export interface ConfirmPanelProps {
  * @returns a body-portaled DSH dialog, or nothing while another confirmation is shown.
  */
 export function ConfirmPanel({
-  title, message, confirmLabel, cancelLabel, closeLabel, onConfirm, onCancel, danger = false, returnFocus, warning, children,
+  title, message, confirmLabel, cancelLabel, closeLabel, onConfirm, onCancel, danger = false, returnFocus, warning, detail, children,
 }: ConfirmPanelProps): ReactNode {
   const messageId = useId()
   const warningId = useId()
-  const describedBy = warning === undefined ? messageId : `${messageId} ${warningId}`
+  const detailId = useId()
+  const describedBy = [messageId, ...detail === undefined ? [] : [detailId], ...warning === undefined ? [] : [warningId]].join(' ')
   const [token] = useState(() => ({}))
   /** Whether another confirmation was showing when this one arrived. */
   const waited = useRef(false)
@@ -119,6 +122,7 @@ export function ConfirmPanel({
     >
       <div className={danger ? css.message : `${css.message as string} ${css.afterTitle as string}`}>
         <p id={messageId}>{message}</p>
+        {detail !== undefined && <p id={detailId} className={css.detail}>{detail}</p>}
         {warning !== undefined && <p id={warningId}>{warning}</p>}
         {children}
       </div>

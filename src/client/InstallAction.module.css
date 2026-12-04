@@ -44,11 +44,3 @@
   text-align: end;
   overflow-wrap: anywhere;
 }
-
-.skillId {
-  font-family: var(--ds-font-family-code);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-  overflow-wrap: anywhere;
-}

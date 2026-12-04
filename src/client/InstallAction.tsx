@@ -8,7 +8,7 @@
  * confirmations through {@link InstallConfirmations}, so an open dialog stays
  * put while its row scrolls away or moves in re-sorted results.
  */
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { Button, StateDot, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -182,10 +182,9 @@ function InstallConfirmation({ t, context, confirmation, returnFocus }: {
       onCancel={() => { store.set(result.id, IDLE) }}
       danger
       returnFocus={returnFocus}
-    >
-      {/* The display name is not unique; the Skill ID says exactly which skill moves in. */}
-      <p className={css.skillId}>{result.id}</p>
-    </ConfirmPanel>
+      // The display name is not unique; the Skill ID says exactly which skill moves in.
+      detail={result.id}
+    />
   )
 }
 
@@ -226,17 +225,23 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   // Only the latest install call for a row may settle it.
   const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
   const actions = useRef<HTMLSpanElement>(null)
+  const reasonId = useId()
   const context = useMemo(() => ({ api, store, result, onInstalled }), [api, store, result, onInstalled])
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => { startInstall(context, overwrite, owner) }, [context])
 
   // Other Sources have no download on skills.sh (ADR-0001): a blocked Install that says why, like Discover's.
   if (!result.installable) {
     return (
-      <Tooltip label={t('notInstallable')} side="bottom" portal delayMs={300}>
-        <Button variant="outline" size="sm" className={css.blocked} aria-disabled="true" aria-label={t('installTitle', { name: result.name })}>
-          {t('install')}
-        </Button>
-      </Tooltip>
+      <>
+        <Tooltip label={t('notInstallable')} side="bottom" portal delayMs={300}>
+          <Button variant="outline" size="sm" className={css.blocked} aria-disabled="true" aria-label={t('installTitle', { name: result.name })}
+            aria-describedby={reasonId}>
+            {t('install')}
+          </Button>
+        </Tooltip>
+        {/* DSH's Tooltip is visual only; screen readers get the reason from here. */}
+        <span id={reasonId} hidden>{t('notInstallable')}</span>
+      </>
     )
   }
 
