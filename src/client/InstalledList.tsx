@@ -189,9 +189,11 @@ function InstalledRow({ t, api, entry, onChanged }: {
         <span className={ui.title}>
           <a className={ui.link} href={skillPageUrl(skill.id)} target="_blank" rel="noopener noreferrer">{skill.folder}</a>
           {/* Only states that need attention get a tag; unmodified and up to date are the normal case. */}
-          {(local !== 'unchanged' || (entry.remote !== null && entry.remote.state !== 'up-to-date')) && (
+          {(local !== 'unchanged' || entry.remote === null || entry.remote.state !== 'up-to-date') && (
             <span className={css.tags}>
               {local !== 'unchanged' && <Tag tone="warning">{t(STATE_KEY[local])}</Tag>}
+              {/* No successful check yet (after a Host restart, or a failed check): say so quietly, so it does not read as up to date. */}
+              {entry.remote === null && <Tag tone="quiet">{t('remoteUnchecked')}</Tag>}
               {entry.remote !== null && entry.remote.state !== 'up-to-date' && (
                 <Tag tone={REMOTE_TONE[entry.remote.state]}>{t(REMOTE_KEY[entry.remote.state])}</Tag>
               )}

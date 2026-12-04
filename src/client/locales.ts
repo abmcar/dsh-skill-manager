@@ -70,6 +70,7 @@ export type SkillManagerKey =
   | 'confirmUpdate'
   | 'confirmUpdateMessage'
   | 'remoteUpToDate'
+  | 'remoteUnchecked'
   | 'remoteUpdateAvailable'
   | 'remoteSourceGone'
   | 'checkUpdates'
@@ -172,6 +173,7 @@ export const en: Record<SkillManagerKey, string> = {
   confirmUpdate: 'Update',
   confirmUpdateMessage: 'The {name} folder will be replaced with the latest version from skills.sh.',
   remoteUpToDate: 'Up to date',
+  remoteUnchecked: 'Not checked yet',
   remoteUpdateAvailable: 'Update available',
   remoteSourceGone: 'No longer on skills.sh',
   checkUpdates: 'Check for updates',
@@ -276,6 +278,7 @@ export const zh: Record<SkillManagerKey, string> = {
   confirmUpdate: '更新',
   confirmUpdateMessage: '文件夹 {name} 会换成 skills.sh 上的最新版本',
   remoteUpToDate: '已是最新',
+  remoteUnchecked: '尚未检查',
   remoteUpdateAvailable: '有更新',
   remoteSourceGone: '来源已失效',
   checkUpdates: '检查更新',

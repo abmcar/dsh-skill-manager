@@ -51,6 +51,9 @@ describe('InstalledList', () => {
     // Up to date and unmodified are the normal case and get no tag.
     expect(pdf.textContent).not.toContain(en.remoteUpToDate)
     expect(pdf.textContent).not.toContain(en.stateUnchanged)
+    expect(pdf.textContent).not.toContain(en.remoteUnchecked)
+    // A skill without a successful check says so, so it does not read as up to date.
+    expect((await screen.findByRole('listitem', { name: 'a/b/docx' })).textContent).toContain(en.remoteUnchecked)
     expect(within(pdf).getByText(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-12-02T12:00:00.000Z')), { exact: false })).toBeTruthy()
     expect(screen.getByRole('listitem', { name: 'a/b/docx' }).textContent).toContain(en.stateModified)
     const xlsx = screen.getByRole('listitem', { name: 'c/d/xlsx' })
