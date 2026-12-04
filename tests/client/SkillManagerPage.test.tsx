@@ -92,7 +92,7 @@ describe('SkillManagerPage installed markers', () => {
     const docx = screen.getByRole('listitem', { name: 'other/repo/docx' })
     expect(within(docx).queryByText('Installed')).toBeNull()
 
-    fireEvent.click(within(docx).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(docx).getByRole('button', { name: /^Install\b/ }))
     expect(await within(docx).findByText('Installed')).toBeTruthy()
     // The page reloads the Manifest after an install, so it stays in step with the Host.
     await vi.waitFor(() => expect(call.mock.calls.filter(([method]) => method === 'managed')).toHaveLength(2))
@@ -114,7 +114,7 @@ describe('SkillManagerPage installed markers', () => {
     render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
     const first = await screen.findByRole('listitem', { name: 'o/r/s0' })
-    fireEvent.click(within(first).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(first).getByRole('button', { name: /^Install\b/ }))
     expect(within(first).getByRole('button', { name: en.installing })).toBeTruthy()
     const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
     viewport.scrollTop = 30 * ROW_HEIGHT
@@ -142,7 +142,7 @@ describe('SkillManagerPage installed markers', () => {
     })
     render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
-    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: /^Install\b/ }))
     const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
     viewport.scrollTop = 30 * ROW_HEIGHT
     fireEvent.scroll(viewport)
@@ -169,7 +169,7 @@ describe('SkillManagerPage installed markers', () => {
     })
     render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
-    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: /^Install\b/ }))
     const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
     viewport.scrollTop = 30 * ROW_HEIGHT
     fireEvent.scroll(viewport)
@@ -195,7 +195,7 @@ describe('SkillManagerPage installed markers', () => {
     })
     render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
-    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: /^Install\b/ }))
     await screen.findByRole('dialog')
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sss' } })
     await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'o/r/s0' })).toBeNull())
@@ -218,7 +218,7 @@ describe('SkillManagerPage installed markers', () => {
     })
     render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ss' } })
-    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'o/r/s0' })).getByRole('button', { name: /^Install\b/ }))
     const viewport = document.querySelector<HTMLElement>('[data-results-viewport]')!
     viewport.scrollTop = 30 * ROW_HEIGHT
     fireEvent.scroll(viewport)
@@ -252,7 +252,7 @@ describe('SkillManagerPage installed markers', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
     const anthropic = await screen.findByRole('listitem', { name: 'anthropics/skills/pdf' })
     expect(within(anthropic).getByText('Installed')).toBeTruthy()
-    fireEvent.click(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByRole('button', { name: /^Install\b/ }))
     await vi.waitFor(() => expect(within(screen.getByRole('listitem', { name: 'anthropics/skills/pdf' })).queryByText('Installed')).toBeNull())
     expect(within(screen.getByRole('listitem', { name: 'openai/skills/pdf' })).getByText('Installed')).toBeTruthy()
   })
@@ -325,7 +325,7 @@ describe('SkillManagerPage tabs', () => {
     })
     render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
-    fireEvent.click(within(await screen.findByRole('listitem', { name: 'a/b/pdf' })).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'a/b/pdf' })).getByRole('button', { name: /^Install\b/ }))
     expect((await screen.findByRole('dialog')).textContent).toContain('a/b/pdf')
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'docx' } })
     await screen.findByRole('listitem', { name: 'c/d/docx' })
@@ -351,7 +351,7 @@ describe('SkillManagerPage tabs', () => {
     })
     render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
-    fireEvent.click(within(await screen.findByRole('listitem', { name: 'a/b/pdf' })).getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'a/b/pdf' })).getByRole('button', { name: /^Install\b/ }))
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'docx' } })
     await screen.findByRole('listitem', { name: 'c/d/docx' })
     answer({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner: { kind: 'unmanaged' } } })
@@ -360,6 +360,6 @@ describe('SkillManagerPage tabs', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
     const back = await screen.findByRole('listitem', { name: 'a/b/pdf' })
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(within(back).getByRole('button', { name: 'Install' })).toBeTruthy()
+    expect(within(back).getByRole('button', { name: /^Install\b/ })).toBeTruthy()
   })
 })
