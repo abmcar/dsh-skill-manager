@@ -61,7 +61,8 @@ export function ConfirmPanel({
   const [token] = useState(() => ({}))
   useLayoutEffect(() => {
     // The row's action area as it is when the dialog closes, not when it opened.
-    const focusRow = (): void => { returnFocus?.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus() }
+    // Skipped while another confirmation is shown (it owns focus now), including Strict Mode's remount.
+    const focusRow = (): void => { if (queue.length === 0) returnFocus?.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus() }
     queue.push(token)
     notify()
     return () => {

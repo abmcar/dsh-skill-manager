@@ -202,4 +202,29 @@ describe('SkillManagerPage tabs', () => {
     expect(search.getAttribute('aria-selected')).toBe('true')
     await screen.findByText('/d')
   })
+
+  it('withdraws an open overwrite question when a new search drops its row', async () => {
+    const row = (id: string) => ({ id, source: id.split('/').slice(0, 2).join('/'), slug: id.split('/')[2] ?? '', name: id, installs: 1, installable: true, pageUrl: `https://skills.sh/${id}` })
+    const call = vi.fn<(method: string, payload?: { query?: string }) => Promise<unknown>>(async (method, payload) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'search': return { ok: true, value: { query: payload?.query, results: payload?.query === 'pdf' ? [row('a/b/pdf')] : [row('c/d/docx')] } }
+        case 'describe': return { ok: false, error: { code: 'skills-sh/not-found', message: '' } }
+        case 'install': return { ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner: { kind: 'unmanaged' } } }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'a/b/pdf' })).getByRole('button', { name: 'Install' }))
+    expect((await screen.findByRole('dialog')).textContent).toContain('a/b/pdf')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'docx' } })
+    await screen.findByRole('listitem', { name: 'c/d/docx' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pdf' } })
+    await screen.findByRole('listitem', { name: 'a/b/pdf' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(call.mock.calls.filter(([method]) => method === 'install')).toHaveLength(1)
+  })
 })

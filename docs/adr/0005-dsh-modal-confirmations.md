@@ -6,7 +6,7 @@ Supersedes ADR-0004. Every confirmation (reinstall, Conflict overwrite, update, 
 
 - **The page should look like DSH (#24).** Inline bordered boxes were the most visibly foreign part of the page; every built-in confirmation in DSH is a centered dialog.
 - **ADR-0004's third reason no longer holds.** The primitives package is now a dev dependency pinned to 0.2.2-rc.5, and the `Modal` props, Escape handling, initial focus (`data-modal-autofocus`) and focus return were read in its sources. Typecheck runs against its real types.
-- **Its first two reasons are met another way.** The dialog portals to `document.body` and its mask blocks the page, so a virtual row cannot scroll away and unmount under an open confirmation. Operations already running in other rows keep running behind it; only starting a new one waits until the user answers, which is how DSH's own dialogs behave.
+- **Its first two reasons are met another way.** The dialog portals to `document.body` and its mask blocks the page, so the user cannot scroll a virtual row away under an open confirmation. If a search that was already running replaces the results and drops the row, the question is withdrawn like a Cancel: nothing was overwritten, and it does not reappear when the row comes back. Operations already running in other rows keep running behind it; only starting a new one waits until the user answers, which is how DSH's own dialogs behave.
 
 ## Consequences
 

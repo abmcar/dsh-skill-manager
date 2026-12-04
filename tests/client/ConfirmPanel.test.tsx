@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { StrictMode, useRef, useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ConfirmPanel } from '../../src/client/ConfirmPanel.tsx'
 
 afterEach(cleanup)
 
 function Asking({ name }: { readonly name: string }) {
   const [open, setOpen] = useState(true)
-  return open
-    ? <ConfirmPanel title={`Remove ${name}?`} message={`${name} will be deleted.`} confirmLabel="Remove" cancelLabel="Cancel" closeLabel="Close"
-        onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} />
-    : null
+  const row = useRef<HTMLSpanElement>(null)
+  return (
+    <>
+      <span ref={row}><button type="button">{`Row ${name}`}</button></span>
+      {open && (
+        <ConfirmPanel title={`Remove ${name}?`} message={`${name} will be deleted.`} confirmLabel="Remove" cancelLabel="Cancel" closeLabel="Close"
+          onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} returnFocus={row} />
+      )}
+    </>
+  )
 }
 
 describe('ConfirmPanel', () => {
@@ -27,5 +33,16 @@ describe('ConfirmPanel', () => {
     const cancel = screen.getByRole('button', { name: 'Cancel' })
     expect(document.activeElement).toBe(cancel)
     expect(document.getElementById(cancel.getAttribute('aria-describedby') ?? '')?.textContent).toBe('pdf will be deleted.')
+  })
+
+  it('keeps focus in the next dialog, and returns it to the row once the last one closes', async () => {
+    render(<StrictMode><Asking name="pdf" /><Asking name="docx" /></StrictMode>)
+    await Promise.resolve()
+    expect(document.activeElement?.textContent).toBe('Cancel')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await Promise.resolve()
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Row docx'))
   })
 })

@@ -4,11 +4,12 @@
  * in-place failures. The Host never overwrites without the intent this
  * control sends after the user confirms.
  */
-import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { InstallConfirmation, InstallRequest, ManagedSkill, OverwriteIntent, RpcError, SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
 import type { SkillManagerKey } from './locales.ts'
+import css from './InstallAction.module.css'
 
 /** Props of {@link InstallAction}. */
 export interface InstallActionProps {
@@ -121,6 +122,13 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
   const state = useSyncExternalStore(store.subscribe, store.snapshot).get(result.id) ?? IDLE
   const setState = useCallback((next: State): void => { store.set(result.id, next) }, [store, result.id])
   const actions = useRef<HTMLSpanElement>(null)
+  // A confirmation belongs to its row: if a new search drops the row while the dialog is open,
+  // the question is withdrawn (nothing was overwritten) rather than left to reappear later.
+  const latest = useRef(state)
+  useEffect(() => { latest.current = state })
+  useEffect(() => () => {
+    if (latest.current.status === 'confirm') store.set(result.id, { status: 'idle' })
+  }, [store, result.id])
 
   const install = useCallback((overwrite?: OverwriteIntent, owner?: string): void => {
     const settle = store.begin(result.id)
@@ -170,7 +178,10 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
           onCancel={() => setState({ status: 'idle' })}
           danger
           returnFocus={actions}
-        />
+        >
+          {/* The display name is not unique; the Skill ID says exactly which skill moves in. */}
+          <p className={css.skillId}>{result.id}</p>
+        </ConfirmPanel>
       )}
       {state.status === 'failed' && (
         <div role="alert" style={{ maxWidth: 360, fontSize: 12 }}>
