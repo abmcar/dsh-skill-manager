@@ -1,0 +1,180 @@
+/* Installed tab: the update toolbar, notices, empty state and the update-all result panel. Cards come from
+   entry.module.css; the toolbar and empty state follow DSH's Plugins page (version check, Discover's empty state). */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A card's action buttons. */
+.actions {
+  gap: 8px;
+}
+
+/* Update all sits at the toolbar's end; its failure and result panel take a full row under it. */
+.updateAll {
+  display: inline-flex;
+  margin-inline-start: auto;
+}
+
+.fullRow {
+  flex-basis: 100%;
+}
+
+/* A card's failure takes its own line under the text, aligned with the title. */
+.cardFailure {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  /* Under the title: the 48px icon frame plus the card's 14px gap. */
+  padding-inline-start: 62px;
+}
+
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: 8px;
+  vertical-align: 1px;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-state-warn-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.notice > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.noticeBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.noticeBody ul {
+  margin: 0;
+  padding-inline-start: 16px;
+  overflow-wrap: anywhere;
+}
+
+.noticeBody > button {
+  align-self: flex-start;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 48px 0;
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.empty > button {
+  margin-top: 8px;
+}
+
+/* The update-all plan inside its dialog. */
+.plan {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan li,
+.results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.summaryHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results li:last-child {
+  border-bottom: 0;
+}
+
+.resultText {
+  /* Wraps under a long Skill ID instead of shrinking beside it. */
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.mono {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+}
+
+/* Uninstall: DSH's destructive outline (red ink in a 30% red frame, red hover wash). */
+.danger {
+  color: var(--dsw-alias-state-error-primary);
+  --dsh-button-outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
+  --dsw-alias-interactive-bg-hover: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+}

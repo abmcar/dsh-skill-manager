@@ -6,7 +6,10 @@
 import { useRef, useState, type ReactNode } from 'react'
 import type { LocalState, ManagedSkillStatus, RpcError, UpdateAllOutcome } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
-import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
+import { Button, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ConfirmPanel } from './ConfirmPanel.tsx'
+import ui from './entry.module.css'
+import css from './InstalledList.module.css'
 import type { SkillManagerKey } from './locales.ts'
 
 type Translate = (key: SkillManagerKey, params?: Record<string, string | number>) => string
@@ -108,72 +111,75 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
   if (state.status === 'idle' && available === 0) return null
   const busy = state.status === 'busy'
 
+  const edited = state.status === 'confirm' && state.skills.some(entry => isEdited(entry.local))
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <>
       {(available > 0 || busy || state.status === 'confirm') && (
-        <span ref={opener} tabIndex={-1}>
-          <button type="button" style={ROW_BUTTON} disabled={busy} aria-busy={busy} onClick={plan}>
+        <span ref={opener} tabIndex={-1} className={css.updateAll}>
+          <Button variant="primary" size="sm" disabled={busy} aria-busy={busy} {...busy ? { icon: <StateDot state="ongoing" /> } : {}} onClick={plan}>
             {busy ? t('updatingAll') : t('updateAll', { count: available })}
-          </button>
+          </Button>
         </span>
       )}
       {state.status === 'confirm' && (
         <ConfirmPanel
-          title={t('updateAllTitle')}
-          message={t('confirmUpdateAllMessage', { count: state.skills.length })}
+          title={t('updateAllTitle', { count: state.skills.length })}
+          message={t('confirmUpdateAllMessage')}
           confirmLabel={t('confirmUpdate')}
           cancelLabel={t('cancel')}
           closeLabel={t('close')}
-          danger={state.skills.some(entry => isEdited(entry.local))}
+          danger={edited}
           returnFocus={() => opener.current}
           onConfirm={() => run(state.skills)}
           onCancel={() => setState({ status: 'idle' })}
-          {...state.skills.some(entry => isEdited(entry.local)) ? { warning: t('updateAllEditsWarning') } : {}}
+          {...edited ? { warning: t('updateAllEditsWarning') } : {}}
         >
-          <ul style={{ margin: '0 0 6px', paddingLeft: 16 }}>
+          <ul role="list" className={css.plan} aria-label={t('updateAllPlanLabel')}>
             {state.skills.map(entry => (
               <li key={entry.id}>
-                {entry.id}
-                {isEdited(entry.local) && <strong>{` (${t(entry.local === 'unreadable' ? 'stateUnreadable' : 'stateModified')})`}</strong>}
+                <span className={css.mono}>{entry.id}</span>
+                {isEdited(entry.local) && <Tag tone="warning">{t(entry.local === 'unreadable' ? 'stateUnreadable' : 'stateModified')}</Tag>}
               </li>
             ))}
           </ul>
         </ConfirmPanel>
       )}
       {state.status === 'failed' && (
-        <div role="alert" style={{ fontSize: 12 }}>
-          {t('actionFailed', { message: state.error.message })}{' '}
-          <button type="button" style={ROW_BUTTON} onClick={plan}>{t('retry')}</button>
+        <div className={`${ui.failure as string} ${css.fullRow as string}`}>
+          <p role="alert" className={ui.error}><StateDot state="error" />{t('actionFailed', { message: state.error.message })}</p>
+          <Button variant="outline" size="sm" onClick={plan}>{t('retry')}</Button>
         </div>
       )}
       {state.status === 'done' && (
-        <div role="status" aria-label={t('updateAllSummaryTitle')} style={{ fontSize: 12, padding: 8, border: '1px solid color-mix(in srgb, currentColor 25%, transparent)', borderRadius: 6 }}>
-          <p style={{ margin: '0 0 4px' }}>
+        <div role="status" aria-label={t('updateAllSummaryTitle')} className={`${css.summary as string} ${css.fullRow as string}`}>
+          <p className={css.summaryHead}>
             {t('updateAllSummary', {
               updated: state.results.filter(entry => entry.outcome === 'updated').length,
               failed: state.results.filter(entry => entry.outcome !== 'updated').length,
             })}
+            <Button variant="ghost" size="sm" onClick={() => setState({ status: 'idle' })}>{t('close')}</Button>
           </p>
-          <ul style={{ margin: 0, paddingLeft: 16 }}>
+          <ul role="list" className={css.results}>
             {state.results.map(entry => (
               <li key={entry.id}>
-                {entry.id}: {entry.outcome === 'updated' && t('updateAllUpdated')}
-                {entry.outcome === 'confirm' && t('updateAllEdited')}
+                <StateDot state={entry.outcome === 'updated' ? 'done' : retrying.has(entry.id) ? 'ongoing' : entry.outcome === 'confirm' ? 'warning' : 'error'} />
+                <span className={css.mono}>{entry.id}</span>
+                <span className={css.resultText}>
+                  {entry.outcome === 'updated' && t('updateAllUpdated')}
+                  {entry.outcome === 'confirm' && t('updateAllEdited')}
+                  {entry.outcome === 'failed' && !retrying.has(entry.id) && (entry.code === 'skills-sh/not-found' ? t('sourceGone') : t('actionFailed', { message: entry.message }))}
+                </span>
                 {entry.outcome === 'failed' && retrying.has(entry.id) && (
-                  <button type="button" style={ROW_BUTTON} disabled aria-busy="true">{t('working')}</button>
+                  <Button variant="ghost" size="sm" disabled aria-busy="true">{t('working')}</Button>
                 )}
                 {entry.outcome === 'failed' && !retrying.has(entry.id) && (
-                  <>
-                    {entry.code === 'skills-sh/not-found' ? t('sourceGone') : t('actionFailed', { message: entry.message })}{' '}
-                    <button type="button" style={ROW_BUTTON} onClick={() => retry(entry.id)}>{t('retry')}</button>
-                  </>
+                  <Button variant="outline" size="sm" aria-label={t('retryLabel', { name: entry.id })} onClick={() => retry(entry.id)}>{t('retry')}</Button>
                 )}
               </li>
             ))}
           </ul>
-          <button type="button" style={{ ...ROW_BUTTON, marginTop: 4 }} onClick={() => setState({ status: 'idle' })}>{t('close')}</button>
         </div>
       )}
-    </div>
+    </>
   )
 }

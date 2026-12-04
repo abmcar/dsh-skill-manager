@@ -202,7 +202,8 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
       {tab === 'installed' && (
         <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed" className={css.panel}>
           {/* Remounted after every install (from either tab), so it never shows a stale Manifest. */}
-          <InstalledList key={managed.version} t={t} api={api} onChanged={managed.reload} onUpdateCount={badge.set} refreshToken={lastCheckedAt} />
+          <InstalledList key={managed.version} t={t} api={api} onChanged={managed.reload} onUpdateCount={badge.set} refreshToken={lastCheckedAt}
+            onDiscover={() => { setTab('search'); tabRefs.current.search?.focus() }} />
         </div>
       )}
     </section>
