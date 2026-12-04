@@ -125,6 +125,7 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
   ), [t, api, managedIds, onInstalled, installs])
 
   const [tab, setTab] = useState<Tab>('search')
+  const searchPanel = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
   // DSH's tab keyboard pattern (as on the Plugins page): arrows wrap, Home/End jump, focus follows selection.
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: Tab): void => {
@@ -190,9 +191,13 @@ export function SkillManagerPage({ t, api, badge = NO_BADGE }: SkillManagerPageP
         </button>
       </div>
       {/* The search tab stays mounted, so its keyword and results survive a tab switch. */}
-      <div role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" className={css.panel} hidden={tab !== 'search'}>
+      <div ref={searchPanel} role="tabpanel" id="skill-manager-panel-search" aria-labelledby="skill-manager-tab-search" className={css.panel} hidden={tab !== 'search'}>
         <SkillSearch t={t} api={api} renderAction={renderAction} onListed={installs.retain} />
-        <InstallConfirmations t={t} api={api} store={installs} onInstalled={onInstalled} />
+        {/* Only while Discover shows: a reply that lands on the Installed tab waits for the user's return. */}
+        {tab === 'search' && (
+          <InstallConfirmations t={t} api={api} store={installs} onInstalled={onInstalled}
+            fallbackFocus={() => searchPanel.current?.querySelector<HTMLElement>('input[type="search"]')} />
+        )}
       </div>
       {tab === 'installed' && (
         <div role="tabpanel" id="skill-manager-panel-installed" aria-labelledby="skill-manager-tab-installed" className={css.panel}>

@@ -194,19 +194,21 @@ function actionArea(id: string): HTMLElement | undefined {
 /**
  * Every open install confirmation of a shared store, independent of the rows
  * (ConfirmPanel shows one at a time).
- * @param props - translator, Host API, the shared store and the page's install callback.
+ * @param props - translator, Host API, the shared store, the page's install callback and a focus fallback.
  * @returns the dialogs.
  */
-export function InstallConfirmations({ t, api, store, onInstalled }: {
+export function InstallConfirmations({ t, api, store, onInstalled, fallbackFocus }: {
   readonly t: InstallActionProps['t']
   readonly api: SkillManagerApi
   readonly store: InstallStore
   readonly onInstalled: (skill: ManagedSkill) => void
+  /** Where focus goes when the asking row is not on screen (scrolled out of the virtual list). */
+  readonly fallbackFocus?: () => HTMLElement | null | undefined
 }): ReactNode {
   const states = useSyncExternalStore(store.subscribe, store.snapshot)
   return [...states].map(([id, state]) => state.status === 'confirm' && (
     <InstallConfirmation key={id} t={t} context={{ api, store, result: state.result, onInstalled }} confirmation={state.confirmation}
-      returnFocus={() => actionArea(id)} />
+      returnFocus={() => actionArea(id) ?? fallbackFocus?.()} />
   ))
 }
 
