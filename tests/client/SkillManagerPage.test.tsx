@@ -26,10 +26,17 @@ function fakeApi(...results: Array<Awaited<ReturnType<SkillManagerApi['call']>> 
 }
 
 describe('SkillManagerPage', () => {
+  it('heads the page like DSH\'s own Settings pages: a title and a one-line intro', async () => {
+    render(<SkillManagerPage t={t} api={fakeApi({ ok: true, value: { skillDir: '/d' } })} />)
+    expect(screen.getByRole('heading', { level: 2, name: en.title })).toBeTruthy()
+    expect(screen.getByText(en.intro)).toBeTruthy()
+    await screen.findByText('/d')
+  })
+
   it('shows the DSH skill directory fetched from the Host', async () => {
     render(<SkillManagerPage t={t} api={fakeApi({ ok: true, value: { skillDir: '/home/me/.dsh/skills' } })} />)
     expect(await screen.findByText('/home/me/.dsh/skills')).toBeTruthy()
-    expect(screen.getByText('DSH skill directory')).toBeTruthy()
+    expect(screen.getByText(en.skillDirLabel)).toBeTruthy()
   })
 
   it('shows a failed result and recovers on retry', async () => {
@@ -168,5 +175,31 @@ describe('SkillManagerPage tabs', () => {
     expect(row.textContent).toContain(en.stateModified)
     fireEvent.click(screen.getByRole('tab', { name: en.tabSearch }))
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('pd')
+  })
+
+  it('follows DSH\'s tab keyboard pattern: arrows and Home/End move selection and focus, only the selected tab is tabbable', async () => {
+    const call = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+      switch (method) {
+        case 'info': return { ok: true, value: { skillDir: '/d' } }
+        case 'managed': return { ok: true, value: { skills: [] } }
+        case 'list': return { ok: true, value: { skills: [] } }
+        default: throw new Error(method)
+      }
+    })
+    render(<SkillManagerPage t={t} api={{ call } as unknown as SkillManagerApi} />)
+    const search = screen.getByRole('tab', { name: en.tabSearch })
+    const installed = screen.getByRole('tab', { name: en.tabInstalled })
+    expect([search.tabIndex, installed.tabIndex]).toEqual([0, -1])
+    fireEvent.keyDown(search, { key: 'ArrowRight' })
+    expect(installed.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(installed)
+    expect([search.tabIndex, installed.tabIndex]).toEqual([-1, 0])
+    fireEvent.keyDown(installed, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(search)
+    fireEvent.keyDown(search, { key: 'End' })
+    expect(document.activeElement).toBe(installed)
+    fireEvent.keyDown(installed, { key: 'Home' })
+    expect(search.getAttribute('aria-selected')).toBe('true')
+    await screen.findByText('/d')
   })
 })

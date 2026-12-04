@@ -4,6 +4,8 @@
 export type SkillManagerKey =
   | 'nav'
   | 'title'
+  | 'intro'
+  | 'tabsLabel'
   | 'skillDirLabel'
   | 'loading'
   | 'loadFailed'
@@ -90,12 +92,14 @@ export type SkillManagerKey =
   | 'reinstallBlocked'
 
 export const en: Record<SkillManagerKey, string> = {
-  nav: 'Skill Manager',
-  title: 'Skill Manager',
-  skillDirLabel: 'DSH skill directory',
-  loading: 'Loading…',
-  loadFailed: 'Could not reach the Skill Manager: {message}',
-  mirrorInvalid: 'The skills.sh mirror URL in your DSH profile is not usable, so skills.sh is used directly. {message}',
+  nav: 'Skills',
+  title: 'Skills',
+  intro: 'Find, install, and update skills from skills.sh',
+  tabsLabel: 'Skill views',
+  skillDirLabel: 'Skill directory',
+  loading: 'Reading the skill directory',
+  loadFailed: 'Could not read the skill directory: {message}',
+  mirrorInvalid: 'The skills.sh mirror address in your DSH profile is not usable, so skills.sh is used directly: {message}',
   retry: 'Retry',
   searchTitle: 'Find skills on skills.sh',
   searchLabel: 'Search skills.sh',
@@ -132,7 +136,7 @@ export const en: Record<SkillManagerKey, string> = {
   installFailed: 'Install failed: {message}',
   sourceGone: 'skills.sh no longer serves this skill (Source gone).',
   invalidSnapshot: 'skills.sh sent files that cannot be installed safely: {message}',
-  tabSearch: 'Find skills',
+  tabSearch: 'Discover',
   updateAll: 'Update all ({count})',
   updatingAll: 'Updating…',
   updateAllTitle: 'Confirm update all',
@@ -143,7 +147,7 @@ export const en: Record<SkillManagerKey, string> = {
   updateAllUpdated: 'updated',
   updateAllEdited: 'edited since the confirmation, not updated; update it from its row.',
   close: 'Close',
-  tabInstalledCount: 'Installed ({count} updates)',
+  tabInstalledCount: 'Installed, {count} updates available',
   update: 'Update',
   updateTitle: 'Confirm update',
   confirmUpdate: 'Yes, update',
@@ -179,12 +183,14 @@ export const en: Record<SkillManagerKey, string> = {
 }
 
 export const zh: Record<SkillManagerKey, string> = {
-  nav: '技能管理',
-  title: '技能管理',
-  skillDirLabel: 'DSH 技能目录',
-  loading: '加载中…',
-  loadFailed: '无法连接技能管理：{message}',
-  mirrorInvalid: 'DSH 配置中的 skills.sh 镜像地址不可用，已改为直接连接 skills.sh。{message}',
+  nav: '技能',
+  title: '技能',
+  intro: '从 skills.sh 查找、安装和更新技能',
+  tabsLabel: '技能视图',
+  skillDirLabel: '技能目录',
+  loading: '正在读取技能目录',
+  loadFailed: '无法读取技能目录：{message}',
+  mirrorInvalid: 'DSH 配置中的 skills.sh 镜像地址不可用，已改为直连 skills.sh：{message}',
   retry: '重试',
   searchTitle: '在 skills.sh 查找技能',
   searchLabel: '搜索 skills.sh',
@@ -221,7 +227,7 @@ export const zh: Record<SkillManagerKey, string> = {
   installFailed: '安装失败：{message}',
   sourceGone: 'skills.sh 已不再提供这个技能（来源已失效）。',
   invalidSnapshot: 'skills.sh 返回的文件无法安全安装：{message}',
-  tabSearch: '查找技能',
+  tabSearch: '发现',
   updateAll: '全部更新（{count}）',
   updatingAll: '更新中…',
   updateAllTitle: '确认全部更新',
@@ -232,7 +238,7 @@ export const zh: Record<SkillManagerKey, string> = {
   updateAllUpdated: '已更新',
   updateAllEdited: '确认后又被修改，未更新；请在它所在的行单独更新。',
   close: '关闭',
-  tabInstalledCount: '已安装（{count} 个更新）',
+  tabInstalledCount: '已安装，{count} 个可更新',
   update: '更新',
   updateTitle: '确认更新',
   confirmUpdate: '确认更新',

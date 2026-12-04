@@ -1,51 +1,62 @@
 /**
- * Inline confirmation shown in place of a row's action: the message, a
- * confirm button and Cancel. Focus starts on Cancel, and Escape cancels.
+ * Confirmation before an overwrite or deletion, drawn as a DSH `Modal` like
+ * DSH's own uninstall and install dialogs: the question as the title, a short
+ * description, an outlined Cancel and the primary action, red when it destroys
+ * files. Focus starts on Cancel, Escape and the mask cancel, and focus returns
+ * to the control that opened it (see ADR-0005).
  */
-import { useId, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import css from './ConfirmPanel.module.css'
 
-/** Shared look of the small row buttons. */
+/** Shared look of the small row buttons. Removed once every row uses DSH buttons (#26, #27). */
 export const ROW_BUTTON = { padding: '2px 10px', font: 'inherit', fontSize: 12 } as const
 
 /** Props of {@link ConfirmPanel}. */
 export interface ConfirmPanelProps {
-  /** Accessible name of the dialog. */
+  /** Dialog title and accessible name. */
   readonly title: string
   readonly message: string
   readonly confirmLabel: string
   readonly cancelLabel: string
+  /** Accessible name of the dialog's close button. */
+  readonly closeLabel: string
   readonly onConfirm: () => void
   readonly onCancel: () => void
-  /** Move focus to Cancel on mount. Default true; false for a confirmation restored on a remounted row. */
+  /** The action destroys files: warning-tone title and a red primary button. */
+  readonly danger?: boolean
+  /** Start with focus on Cancel. Default true; false lets the dialog focus its first control instead. */
   readonly autoFocus?: boolean
   /** Extra content under the message, such as the list of affected skills. */
   readonly children?: ReactNode
 }
 
 /**
- * Render the confirmation.
+ * Render the confirmation dialog. It is open for as long as it is mounted.
  * @param props - copy and the two outcomes.
- * @returns an inline `alertdialog`.
+ * @returns a body-portaled DSH dialog.
  */
-export function ConfirmPanel({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel, autoFocus = true, children }: ConfirmPanelProps): ReactNode {
-  const messageId = useId()
+export function ConfirmPanel({
+  title, message, confirmLabel, cancelLabel, closeLabel, onConfirm, onCancel, danger = false, autoFocus = true, children,
+}: ConfirmPanelProps): ReactNode {
   return (
-    <div
-      role="alertdialog"
-      aria-label={title}
-      aria-describedby={messageId}
-      onKeyDown={(event) => { if (event.key === 'Escape') onCancel() }}
-      style={{ maxWidth: 360, padding: 8, fontSize: 12, border: '1px solid color-mix(in srgb, currentColor 25%, transparent)', borderRadius: 6 }}
+    <Modal
+      open
+      onClose={onCancel}
+      title={title}
+      closeLabel={closeLabel}
+      description={message}
+      {...danger ? { tone: 'warning' as const } : {}}
+      className={css.dialog as string}
+      footer={(
+        <>
+          {/* Focus starts on the safe choice. */}
+          <Button variant="outline" onClick={onCancel} {...autoFocus ? { 'data-modal-autofocus': true } : {}}>{cancelLabel}</Button>
+          <Button variant="primary" className={danger ? css.danger : undefined} onClick={onConfirm}>{confirmLabel}</Button>
+        </>
+      )}
     >
-      <div id={messageId}>
-        <p style={{ margin: '0 0 6px' }}>{message}</p>
-        {children}
-      </div>
-      <span style={{ display: 'inline-flex', gap: 6 }}>
-        <button type="button" style={ROW_BUTTON} onClick={onConfirm}>{confirmLabel}</button>
-        {/* Focus starts on the safe choice. */}
-        <button type="button" style={ROW_BUTTON} autoFocus={autoFocus} onClick={onCancel}>{cancelLabel}</button>
-      </span>
-    </div>
+      {children}
+    </Modal>
   )
 }

@@ -1,0 +1,17 @@
+/* Nav icon: the glyph plus DSH's 6px brand update dot (ui-settings-general DesktopUpdateIndicator). */
+
+.icon {
+  position: relative;
+  display: inline-flex;
+}
+
+.dot {
+  position: absolute;
+  inset-inline-end: -2px;
+  top: -1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+}

@@ -111,7 +111,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {(available > 0 || busy || state.status === 'confirm') && (
         <span>
-          <button type="button" style={ROW_BUTTON} disabled={busy || state.status === 'confirm'} aria-busy={busy} onClick={plan}>
+          <button type="button" style={ROW_BUTTON} disabled={busy} aria-busy={busy} onClick={plan}>
             {busy ? t('updatingAll') : t('updateAll', { count: available })}
           </button>
         </span>
@@ -122,6 +122,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
           message={t('confirmUpdateAllMessage', { count: state.skills.length })}
           confirmLabel={t('confirmUpdate')}
           cancelLabel={t('cancel')}
+          closeLabel={t('close')}
           onConfirm={() => run(state.skills)}
           onCancel={() => setState({ status: 'idle' })}
         >

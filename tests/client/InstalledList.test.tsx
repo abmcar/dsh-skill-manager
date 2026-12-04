@@ -78,11 +78,11 @@ describe('InstalledList', () => {
       uninstall: () => ok({ status: 'confirm', local: 'unchanged' }),
     })
     fireEvent.click(await screen.findByRole('button', { name: en.uninstall }))
-    const dialog = await screen.findByRole('alertdialog')
+    const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('Uninstall pdf?')
     expect(dialog.textContent).not.toContain('edited')
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
-    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls.filter(entry => entry.method === 'uninstall')).toEqual([{ method: 'uninstall', payload: { id: 'a/b/pdf' } }])
   })
 
@@ -97,7 +97,7 @@ describe('InstalledList', () => {
       },
     })
     fireEvent.click(await screen.findByRole('button', { name: en.uninstall }))
-    expect((await screen.findByRole('alertdialog')).textContent).toContain('edited')
+    expect((await screen.findByRole('dialog')).textContent).toContain('edited')
     fireEvent.click(screen.getByRole('button', { name: en.confirmUninstall }))
     expect(await screen.findByText(en.installedEmpty)).toBeTruthy()
     expect(calls.filter(entry => entry.method === 'uninstall').map(entry => entry.payload)).toEqual([
@@ -159,7 +159,7 @@ describe('InstalledList', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: en.removeRecord }))
     await vi.waitFor(() => expect(screen.queryByText(en.stateMissing)).toBeNull())
-    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls.filter(entry => entry.method === 'uninstall')).toHaveLength(1)
   })
 
@@ -170,7 +170,7 @@ describe('InstalledList', () => {
     })
     expect(await screen.findByText(en.stateUnreadable)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.uninstall }))
-    const dialog = await screen.findByRole('alertdialog', { name: en.uninstallTitle })
+    const dialog = await screen.findByRole('dialog', { name: en.uninstallTitle })
     expect(dialog.textContent).toContain(en.unreadableWarning)
     fireEvent.click(within(dialog).getByRole('button', { name: en.confirmUninstall }))
     await vi.waitFor(() => expect(calls.at(-2)?.payload).toEqual({ id: 'a/b/pdf', confirmed: true, discardEdits: true }))
@@ -188,7 +188,7 @@ describe('InstalledList', () => {
     })
     render(<StrictMode><InstalledList t={t} api={api} onChanged={vi.fn<() => void>()} /></StrictMode>)
     fireEvent.click(await screen.findByRole('button', { name: en.uninstall }))
-    expect(await screen.findByRole('alertdialog')).toBeTruthy()
+    expect(await screen.findByRole('dialog')).toBeTruthy()
   })
 })
 
@@ -256,10 +256,10 @@ describe('InstalledList updates', () => {
       update: () => ok({ status: 'confirm', local: 'modified' }),
     })
     fireEvent.click(await screen.findByRole('button', { name: en.update }))
-    const dialog = await screen.findByRole('alertdialog', { name: en.updateTitle })
+    const dialog = await screen.findByRole('dialog', { name: en.updateTitle })
     expect(dialog.textContent).toContain(en.modifiedWarning)
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
-    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls.filter(entry => entry.method === 'update').map(entry => entry.payload)).toEqual([{ id: 'a/b/pdf' }])
   })
 

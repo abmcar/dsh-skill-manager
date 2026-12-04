@@ -1,0 +1,10 @@
+/* Confirmation dialog: width and the red primary action of DSH's uninstall dialog (ui-plugin-manager). */
+
+.dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.danger {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
+}

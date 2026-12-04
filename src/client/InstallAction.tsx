@@ -158,7 +158,7 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
         {managed && state.status !== 'installing' && <span style={{ ...muted, color: 'var(--color-success, inherit)' }}>{t('installed')}</span>}
         {state.status === 'installing'
           ? <button type="button" style={button} disabled aria-busy="true">{t('installing')}</button>
-          : <button type="button" style={button} disabled={state.status === 'confirm'} onClick={() => install()}>{managed ? t('reinstall') : t('install')}</button>}
+          : <button type="button" style={button} onClick={() => install()}>{managed ? t('reinstall') : t('install')}</button>}
       </span>
       {state.status === 'confirm' && (
         <ConfirmPanel
@@ -166,8 +166,10 @@ export function InstallAction({ t, api, result, managed, onInstalled, store: sha
           message={confirmationText(t, result.name, state.confirmation)}
           confirmLabel={t('confirmOverwrite')}
           cancelLabel={t('cancel')}
+          closeLabel={t('close')}
           onConfirm={() => install(state.confirmation.reason, confirmedOwner(state.confirmation))}
           onCancel={() => setState({ status: 'idle' })}
+          danger={state.confirmation.reason === 'conflict'}
           autoFocus={state.confirmation !== restored}
         />
       )}

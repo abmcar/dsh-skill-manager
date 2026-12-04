@@ -50,11 +50,11 @@ describe('UpdateAllControl', () => {
     const { api, calls } = fakeApi({ updateAll: () => ok({ status: 'confirm', skills: [{ id: 'a/b/docx', local: 'modified' }, { id: 'a/b/pdf', local: 'unchanged' }] }) })
     render(<UpdateAllControl t={t} api={api} skills={skills} onChanged={vi.fn<() => void>()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Update all (2)' }))
-    const dialog = await screen.findByRole('alertdialog', { name: en.updateAllTitle })
+    const dialog = await screen.findByRole('dialog', { name: en.updateAllTitle })
     expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual([`a/b/docx (${en.stateModified})`, 'a/b/pdf'])
     expect(dialog.textContent).toContain(en.updateAllEditsWarning)
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
-    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls).toEqual([{ method: 'updateAll', payload: {} }])
   })
 
@@ -105,7 +105,7 @@ describe('UpdateAllControl retry', () => {
 })
 
 describe('update count badge', () => {
-  it('shows the Host\'s count on the nav icon, and nothing when there are no updates', async () => {
+  it('marks the nav icon with DSH\'s update dot carrying the Host\'s count, and nothing when there are no updates', async () => {
     let updates = 0
     const { api } = fakeApi({ summary: () => ok({ updates, lastCheckedAt: null, checking: false }) })
     const badge = createUpdateBadge(api)
@@ -114,7 +114,7 @@ describe('update count badge', () => {
     expect(screen.queryByTestId('update-count')).toBeNull()
     updates = 3
     await act(async () => { await badge.refresh() })
-    expect(screen.getByTestId('update-count').textContent).toBe('3')
+    expect(screen.getByTestId('update-count').dataset.count).toBe('3')
   })
 
   it('ignores a reply to a read that started before a newer count was set', async () => {
@@ -163,8 +163,8 @@ describe('update count badge', () => {
       listed = [row('a/b/pdf', 'unchanged', 'update-available')]
       await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
       expect(await screen.findByText(en.remoteUpdateAvailable)).toBeTruthy()
-      expect(screen.getByRole('tab', { name: 'Installed (1 updates)' })).toBeTruthy()
-      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(screen.getByRole('tab', { name: t('tabInstalledCount', { count: 1 }) })).toBeTruthy()
+      expect(screen.queryByRole('dialog')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
