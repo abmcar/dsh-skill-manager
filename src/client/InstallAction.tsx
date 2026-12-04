@@ -125,8 +125,8 @@ function confirmationCopy(t: InstallActionProps['t'], name: string, confirmation
     return { title: t('confirmReinstallTitle', { name }), message: t('confirmReinstall', { folder }), confirmLabel: t('reinstall') }
   }
   const message = confirmation.owner.kind === 'managed'
-    ? t('confirmConflictManaged', { folder, owner: confirmation.owner.id })
-    : t('confirmConflictUnmanaged', { folder })
+    ? t('confirmConflictManaged', { name, folder, owner: confirmation.owner.id })
+    : t('confirmConflictUnmanaged', { name, folder })
   return { title: t('confirmConflictTitle', { folder }), message, confirmLabel: t('confirmOverwrite') }
 }
 

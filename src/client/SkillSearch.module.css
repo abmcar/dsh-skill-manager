@@ -103,12 +103,11 @@
 }
 
 .title {
-  overflow: hidden;
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Long names wrap: two results can differ only in the end of their name. */
+  overflow-wrap: anywhere;
 }
 
 /* Primary ink like Discover's card titles; the dotted underline of DSH links shows the link on hover. */
@@ -124,12 +123,8 @@
   }
 }
 
-/* The ring goes on the title box: the clipped title would cut an outline drawn around the link itself. */
+/* DSH's focus ring around the name. */
 .link:focus-visible {
-  outline: none;
-}
-
-.title:has(.link:focus-visible) {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
   border-radius: 2px;

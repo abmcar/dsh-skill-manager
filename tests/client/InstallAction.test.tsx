@@ -99,7 +99,7 @@ describe('InstallAction', () => {
   })
 
   it.each([
-    ['an unmanaged folder', { kind: 'unmanaged' as const }, en.confirmConflictUnmanaged, { id: result.id, overwrite: 'conflict' }],
+    ['an unmanaged folder', { kind: 'unmanaged' as const }, t('confirmConflictUnmanaged', { name: 'PDF' }), { id: result.id, overwrite: 'conflict' }],
     ['another Managed skill', { kind: 'managed' as const, id: 'someone/else/pdf' }, 'someone/else/pdf', { id: result.id, overwrite: 'conflict', owner: 'someone/else/pdf' }],
   ])('explains a Conflict with %s and confirms with the conflict intent', async (_, owner, text, confirmed) => {
     const { api, payloads } = fakeApi({ ok: true, value: { status: 'confirm', reason: 'conflict', folder: 'pdf', owner } }, installed)
