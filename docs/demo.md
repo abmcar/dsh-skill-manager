@@ -1,20 +1,20 @@
 # Demo video
 
-A 3 to 4 minute walkthrough of the Skill Manager in DSH 0.2.2-rc.5's WebUI, with Chinese captions. It is recorded by [`scripts/demo/record.cjs`](../scripts/demo/record.cjs): every terminal command really runs (its output is streamed into a terminal-styled page), and every WebUI step is a real click in DSH. The DSH skill directory path is blurred.
+A 3 to 4 minute walkthrough of the Skill Manager in DSH 0.2.2-rc.5's WebUI, in the zh locale with Chinese captions. It is recorded by [`scripts/demo/record.cjs`](../scripts/demo/record.cjs): every terminal command really runs (its output is streamed into a terminal-styled page), and every WebUI step is a real click in DSH. The DSH skill directory path is blurred.
 
 ## Shot script
 
 | # | Scene | What it shows |
 |---|-------|---------------|
 | 1 | Terminal | `dsh plugin --profile web add github:abmcar/dsh-skill-manager` installs the plugin; the peer warnings are harmless. `dsh web` starts the WebUI. |
-| 2 | Settings → Skill Manager | The plugin's Settings page and the DSH skill directory (`$DSH_HOME/skills`). |
-| 3 | Find skills | Search as you type (`react`): rows with Source, install count, lazily loaded description and skills.sh link; virtual scrolling. Changing the keyword (`pdf`) narrows the current rows instantly. |
-| 4 | Install | Install `anthropics/skills/pdf`; the row turns Installed. Installing `openai/skills/pdf` raises a **Conflict** (same `pdf` folder) and asks first; cancel. Install `anthropics/skills/docx`. |
-| 5 | Installed tab | Both Managed skills with Source, install time and local state. |
+| 2 | Settings → 技能 (Skills) | The plugin's Settings page, drawn with DSH's own components, and the DSH skill directory (`$DSH_HOME/skills`). |
+| 3 | 发现 (Discover) | Search as you type (`react`): cards with the name (linking to skills.sh), a lazily loaded description, Source and install count; virtual scrolling. Changing the keyword (`pdf`) narrows the current rows instantly. |
+| 4 | Install | Install `anthropics/skills/pdf`; the row gets the 已安装 (Installed) tag. Installing `openai/skills/pdf` raises a **Conflict** (same `pdf` folder) in a DSH dialog that asks first; cancel. Install `anthropics/skills/docx`. |
+| 5 | 已安装 (Installed) | Both Managed skills with Source and install time. |
 | 6 | New session | Typing `/pdf` and `/docx` in a new session's composer lists both skills: DSH found them without a restart. |
 | 7 | Terminal | Stage an **Update available** case for docx (below) and edit pdf's `SKILL.md` to make it **Locally modified**. |
-| 8 | Installed tab | Check for updates: docx shows Update available, pdf shows Locally modified, and the update count badge appears on the Settings entry and the tab. **Update all** lists docx in one confirmation and updates it; the badge clears. |
-| 9 | Uninstall | Uninstall pdf; the confirmation warns that its local edits will be lost. Only docx remains. |
+| 8 | 已安装 (Installed) | 检查更新 (Check for updates): docx is tagged 有更新 (Update available), pdf 本地已修改 (Locally modified), and the update count appears on the Settings entry and the tab. **全部更新 (Update all)** lists docx in one confirmation and updates it; the count clears. |
+| 9 | Uninstall | Uninstall pdf; the 卸载「pdf」？ dialog warns in an amber notice that its local edits will be lost. Only docx remains. |
 | 10 | Terminal | `ls $DSH_HOME/skills`, `pnpm test`, `pnpm typecheck && pnpm lint`. |
 
 ## Staging "Update available"
@@ -50,4 +50,4 @@ The script needs Playwright with Chromium (set `PLAYWRIGHT_MODULE` to its path i
 ffmpeg -i demo-video/*.webm -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart dsh-skill-manager-demo.mp4
 ```
 
-The first WebUI visit in a fresh DSH home shows a sign-in prompt; the script dismisses it with Escape. No API key is needed for anything the demo shows.
+The browser context uses the `zh-CN` locale, which DSH follows when no language is saved. The first WebUI visit in a fresh DSH home shows a preview notice and may show a sign-in prompt; the script dismisses them. No API key is needed for anything the demo shows.
