@@ -345,7 +345,7 @@ export function InstalledList({ t, api, onChanged, onUpdateCount, refreshToken, 
         </div>
       )}
       {load.status === 'ready' && load.skills.length > 0 && (
-        <ul aria-label={t('installedTitle')} className={ui.list}>
+        <ul role="list" aria-label={t('installedTitle')} className={ui.list}>
           {load.skills.map(entry => <InstalledRow key={entry.skill.id} t={t} api={api} entry={entry} onChanged={changed} />)}
         </ul>
       )}

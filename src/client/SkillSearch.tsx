@@ -185,7 +185,7 @@ function ResultList({ t, results, keyword, busy, loader, renderAction }: {
 
   return (
     <div ref={viewport} data-results-viewport="" className={css.viewport} aria-busy={busy}>
-      <ul aria-label={t('resultsLabel')} aria-busy={busy} className={ui.list} style={{ height: virtualizer.getTotalSize() }}>
+      <ul role="list" aria-label={t('resultsLabel')} aria-busy={busy} className={ui.list} style={{ height: virtualizer.getTotalSize() }}>
         {items.map((item) => {
           const result = results[item.index]!
           return (

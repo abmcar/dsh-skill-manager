@@ -134,7 +134,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
           onCancel={() => setState({ status: 'idle' })}
           {...edited ? { warning: t('updateAllEditsWarning') } : {}}
         >
-          <ul className={css.plan} aria-label={t('updateAllPlanLabel')}>
+          <ul role="list" className={css.plan} aria-label={t('updateAllPlanLabel')}>
             {state.skills.map(entry => (
               <li key={entry.id}>
                 <span className={css.mono}>{entry.id}</span>
@@ -159,7 +159,7 @@ export function UpdateAllControl({ t, api, skills, onChanged }: UpdateAllControl
             })}
             <Button variant="ghost" size="sm" onClick={() => setState({ status: 'idle' })}>{t('close')}</Button>
           </p>
-          <ul className={css.results}>
+          <ul role="list" className={css.results}>
             {state.results.map(entry => (
               <li key={entry.id}>
                 <StateDot state={entry.outcome === 'updated' ? 'done' : retrying.has(entry.id) ? 'ongoing' : entry.outcome === 'confirm' ? 'warning' : 'error'} />
