@@ -8,14 +8,19 @@ const path = require('node:path')
 const DIR = __dirname
 const OUT = process.env.DEMO_OUT ?? path.join(process.cwd(), 'demo-video')
 const REPO = path.resolve(__dirname, '../..')
-// The recorder installs, updates and uninstalls skills: it only runs against an explicitly given, throwaway DSH home.
-const DSH_HOME = process.env.DSH_HOME
-if (DSH_HOME === undefined || DSH_HOME === '' || DSH_HOME === path.join(require('node:os').homedir(), '.dsh')) {
-  console.error('Set DSH_HOME to a throwaway DSH home (not ~/.dsh); see docs/demo.md.')
+// The recorder installs, updates and uninstalls skills, so it only runs against an explicit, empty, throwaway
+// DSH home. The home is resolved the way DSH resolves it (ADR-0003), checked, and passed to every child as is.
+const fs = require('node:fs')
+const os = require('node:os')
+const { resolveDshHome } = require('@deepseek-ai/dsh-home-paths')
+const real = p => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+const DSH_HOME = real(resolveDshHome(undefined, process.env))
+if ((process.env.DSH_HOME ?? '').trim() === '' || DSH_HOME === real(resolveDshHome(undefined, {})) || DSH_HOME === real(os.homedir())) {
+  console.error('Set DSH_HOME to a throwaway DSH home (not your normal DSH home); see docs/demo.md.')
   process.exit(2)
 }
 const skillsDir = path.join(DSH_HOME, 'skills')
-if (require('node:fs').existsSync(skillsDir) && require('node:fs').readdirSync(skillsDir).length > 0) {
+if (fs.existsSync(skillsDir) && fs.readdirSync(skillsDir).length > 0) {
   console.error(`${skillsDir} is not empty; the demo starts from an empty skill directory (see docs/demo.md).`)
   process.exit(2)
 }
@@ -25,7 +30,7 @@ const env = { ...process.env, DSH_HOME, FORCE_COLOR: '0', NO_COLOR: '1' }
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g')
 // Also hides the WebUI launch token: it authenticates a browser for the life of the DSH process.
 const clean = s => s.replace(ANSI, '').replace(/\r(?!\n)/g, '\n').split(process.env.HOME).join('~').replace(/token=[\w-]+/g, 'token=••••••')
-let activePage
+let activePage, activeContext, activeBrowser
 /** The DSH WebUI process, stopped however the recording ends. */
 let server
 const sleep = ms => new Promise(r => setTimeout(r, ms * 1.25))
@@ -52,9 +57,10 @@ const overlay = () => {
 }
 
 ;(async () => {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch(); activeBrowser = browser
   // The zh locale matches the Chinese captions; DSH follows the browser language when no preference is saved.
   const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width: W, height: H }, recordVideo: { dir: OUT, size: { width: W, height: H } } })
+  activeContext = ctx
   await ctx.addInitScript(overlay)
   const page = await ctx.newPage(); activePage = page
   page.setDefaultTimeout(60000)
@@ -95,17 +101,27 @@ const overlay = () => {
       const p = spawn(cmd, args, { env, cwd: opts.cwd ?? REPO })
       if (opts.server) server = p
       let all = ''
+      let raw = ''
+      let shown = 0
       let done = false
+      // A deadline for a process that should announce readiness (the WebUI's launch URL).
+      const deadline = opts.until && setTimeout(() => { if (!done) { done = true; reject(new Error(`${display} did not become ready`)) } }, 90000)
       const on = d => {
-        opts.raw?.(d.toString())
-        const chunk = clean(d.toString()); all += chunk
+        raw += d.toString()
+        // Only complete lines reach the screen and the readiness check: a chunk can end inside the token.
+        const end = opts.until ? raw.lastIndexOf('\n') + 1 : raw.length
+        if (end <= shown) return
+        const chunk = clean(raw.slice(shown, end)); shown = end; all += chunk
         if (!done) page.evaluate(c => window.term.write(c), chunk).catch(() => {})
-        if (opts.until && opts.until.test(all) && !done) { done = true; resolve({ p, all }) }
+        const ready = opts.until && opts.until.exec(raw.slice(0, end))
+        if (ready && !done) { done = true; clearTimeout(deadline); resolve({ p, all, ready: ready[0] }) }
       }
       p.stdout.on('data', on); p.stderr.on('data', on)
-      p.on('error', error => { if (!done) { done = true; reject(error) } })
+      p.on('error', error => { if (!done) { done = true; clearTimeout(deadline); reject(error) } })
       p.on('close', (code, signal) => {
         if (done) return
+        clearTimeout(deadline)
+        if (opts.until) { done = true; reject(new Error(`${display} exited (${signal ?? code}) before becoming ready`)); return }
         // A check that fails must not end in a recording that says everything passed.
         if (opts.check && (code !== 0 || signal !== null)) reject(new Error(`${display} exited with ${signal ?? code}`))
         else resolve({ p, all })
@@ -124,10 +140,8 @@ const overlay = () => {
   await cap('peer 依赖提示无害：DSH 运行时会把这些平台包注入给插件')
   await sleep(3500)
   await cap('启动 DSH WebUI')
-  // The raw output keeps the token for page.goto; the terminal shows it masked.
-  let rawStart = ''
-  await run('dsh web --port 18790', 'dsh', ['--profile', 'web', '--no-open', '--port', String(PORT)], { until: /token=\S+/, server: true, raw: chunk => { rawStart += chunk } })
-  const url = rawStart.match(/http:\/\/\S+token=\S+/)[0]
+  // The raw launch URL keeps the token for page.goto; the terminal shows it masked.
+  const { ready: url } = await run('dsh web --port 18790', 'dsh', ['--profile', 'web', '--no-open', '--port', String(PORT)], { until: /http:\/\/\S+token=\S+/, server: true })
   await sleep(2500)
 
   // ===== 2. Open the Skills page =====
@@ -209,7 +223,7 @@ const overlay = () => {
   await cap('脚本只改清单里记录的版本哈希，相当于 skills.sh 上的 docx 发布了新版本')
   await sleep(3500)
   await cap('再手动改一下 pdf 的 SKILL.md，模拟“本地修改”')
-  await run("echo '<!-- my local note -->' >> $DSH_HOME/skills/pdf/SKILL.md", 'sh', ['-c', "echo '<!-- my local note -->' >> \"$DSH_HOME/skills/pdf/SKILL.md\""])
+  await run("echo '<!-- my local note -->' >> $DSH_HOME/skills/pdf/SKILL.md", 'sh', ['-c', "echo '<!-- my local note -->' >> \"$DSH_HOME/skills/pdf/SKILL.md\""], { check: true })
   await sleep(2500)
 
   // ===== 7. Check for updates, badge, update all =====
@@ -219,7 +233,8 @@ const overlay = () => {
   await click(page.getByRole('tab', { name: /已安装/ })); await sleep(2000)
   await cap('后台会在启动约 10 秒后、之后每 6 小时静默检查一次；这里手动点“检查更新”')
   await click(page.getByRole('button', { name: '检查更新' }))
-  await page.getByText('有更新', { exact: true }).first().waitFor(); await sleep(2500)
+  await page.locator('li[aria-label="anthropics/skills/docx"]').getByText('有更新', { exact: true }).waitFor()
+  await page.locator('li[aria-label="anthropics/skills/pdf"]').getByText('本地已修改', { exact: true }).waitFor(); await sleep(2500)
   await cap('docx 标出“有更新”，pdf 标出“本地已修改”；设置导航和标签页上出现更新数')
   const nb = await navEntry().boundingBox(); await moveTo(nb.x + nb.width / 2, nb.y + nb.height / 2); await sleep(2500)
   const tb = await page.getByRole('tab', { name: /已安装/ }).boundingBox(); await moveTo(tb.x + tb.width / 2, tb.y + tb.height / 2); await sleep(3000)
@@ -259,8 +274,12 @@ const overlay = () => {
   await cap('全部测试、类型检查和 lint 通过。仓库：github.com/abmcar/dsh-skill-manager')
   await sleep(6000)
 
-  await page.close(); await ctx.close(); await browser.close()
+  await page.close()
   console.log('video:', await page.video().path())
-})().catch(async e => { console.error(e); try { await activePage?.screenshot({ path: path.join(OUT, "fail.png") }) } catch {} process.exitCode = 1 })
-  // Free port 18790 for the next attempt, whether the recording finished or failed.
-  .finally(() => { server?.kill() })
+})().catch(async e => { console.error(e); try { await activePage?.screenshot({ path: path.join(OUT, 'fail.png') }) } catch {} process.exitCode = 1 })
+  // However the run ends: finalize the video, free port 18790 for the next attempt.
+  .finally(async () => {
+    server?.kill()
+    await activeContext?.close().catch(() => {})
+    await activeBrowser?.close().catch(() => {})
+  })
