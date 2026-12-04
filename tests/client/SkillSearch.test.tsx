@@ -108,7 +108,7 @@ describe('SkillSearch states', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain(en.errorNetwork)
     fail = false
-    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
+    fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(await screen.findByRole('link', { name: 'react' })).toBeTruthy()
   })
 

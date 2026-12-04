@@ -8,7 +8,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { LocalState, ManagedSkillStatus, RemoteState, RpcError, UninstallRequest, UpdateCheckFailure, UpdateRequest } from '../protocol.ts'
 import { skillPageUrl } from '../skill-id.ts'
 import type { SkillManagerApi } from './api-client.ts'
-import { ConfirmPanel, ROW_BUTTON } from './ConfirmPanel.tsx'
+import { Button, IconRefreshOutlineRegular, IconSkillOutlineRegular, IconWarningOutlineRegular, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ConfirmPanel } from './ConfirmPanel.tsx'
+import ui from './entry.module.css'
+import css from './InstalledList.module.css'
+import { ListSkeleton } from './ListSkeleton.tsx'
 import { UpdateAllControl } from './UpdateAllControl.tsx'
 import type { SkillManagerKey } from './locales.ts'
 
@@ -24,6 +28,8 @@ export interface InstalledListProps {
   readonly onUpdateCount?: (count: number) => void
   /** Changes when a check lands elsewhere; the rows reload in place, keeping open confirmations and results. */
   readonly refreshToken?: string | null
+  /** Switch to the Discover tab, offered by the empty state. */
+  readonly onDiscover?: () => void
 }
 
 type Load =
@@ -38,6 +44,11 @@ const STATE_KEY: { readonly [S in LocalState]: SkillManagerKey } = {
   modified: 'stateModified',
   missing: 'stateMissing',
   unreadable: 'stateUnreadable',
+}
+
+const REMOTE_TONE: { readonly [S in Exclude<RemoteState, 'up-to-date'>]: 'info' | 'warning' } = {
+  'update-available': 'info',
+  'source-gone': 'warning',
 }
 
 const REMOTE_KEY: { readonly [S in RemoteState]: SkillManagerKey } = {
@@ -74,6 +85,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
   const { skill, local } = entry
   const [state, setState] = useState<RowState>({ status: 'idle' })
   const mounted = useRef(true)
+  const actionArea = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     // Set in setup too: Strict Mode runs setup, cleanup, setup on the same ref.
     mounted.current = true
@@ -143,65 +155,89 @@ function InstalledRow({ t, api, entry, onChanged }: {
   const busy = state.status === 'busy'
   let actions: ReactNode
   if (busy) {
-    actions = <button type="button" style={ROW_BUTTON} disabled aria-busy="true">{t('working')}</button>
+    actions = <Button variant="outline" size="sm" disabled aria-busy="true" icon={<StateDot state="ongoing" />}>{t('working')}</Button>
   } else if (local === 'missing') {
     actions = (
       <>
-        <button type="button" style={ROW_BUTTON} onClick={reinstall}>{t('reinstall')}</button>
-        <button type="button" style={ROW_BUTTON} onClick={() => uninstall({ id: skill.id, confirmed: true, recordOnly: true })}>{t('removeRecord')}</button>
+        <Button variant="outline" size="sm" aria-label={t('reinstallTitle', { name: skill.folder })} onClick={reinstall}>{t('reinstall')}</Button>
+        <Button variant="ghost" size="sm" aria-label={t('removeRecordLabel', { name: skill.folder })}
+          onClick={() => uninstall({ id: skill.id, confirmed: true, recordOnly: true })}>
+          {t('removeRecord')}
+        </Button>
       </>
     )
   } else {
     actions = (
       <>
         {entry.remote?.state === 'update-available' && (
-          <button type="button" style={ROW_BUTTON} disabled={state.status === 'confirm'} onClick={() => update({ id: skill.id })}>{t('update')}</button>
+          <Button variant="outline" size="sm" aria-label={t('updateLabel', { name: skill.folder })} onClick={() => update({ id: skill.id })}>{t('update')}</Button>
         )}
-        <button type="button" style={ROW_BUTTON} disabled={state.status === 'confirm'} onClick={() => uninstall({ id: skill.id })}>{t('uninstall')}</button>
+        <Button variant="outline" size="sm" className={css.danger} aria-label={t('uninstallLabel', { name: skill.folder })} onClick={() => uninstall({ id: skill.id })}>
+          {t('uninstall')}
+        </Button>
       </>
     )
   }
   const warning = state.status === 'confirm' && state.local !== 'unchanged'
-    ? ` ${t(state.local === 'unreadable' ? 'unreadableWarning' : 'modifiedWarning')}`
-    : ''
+    ? { warning: t(state.local === 'unreadable' ? 'unreadableWarning' : 'modifiedWarning') }
+    : {}
 
   return (
-    <li aria-label={skill.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <a href={skillPageUrl(skill.id)} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{skill.folder}</a>
-        <span style={{ opacity: 0.7, fontSize: 12 }}>{skill.source}</span>
-        {/* Unmodified is the normal case; only deviations are labelled. */}
-        {local !== 'unchanged' && <span style={{ fontSize: 12, color: 'var(--color-warning, inherit)' }}>{t(STATE_KEY[local])}</span>}
-        {entry.remote !== null && (
-          <span style={{ fontSize: 12, opacity: entry.remote.state === 'up-to-date' ? 0.7 : 1 }}>{t(REMOTE_KEY[entry.remote.state])}</span>
-        )}
-        <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installedAt', { time: formatTime(skill.installedAt) })}</span>
-        <span style={{ display: 'inline-flex', gap: 6 }}>{actions}</span>
+    <li aria-label={skill.id} className={ui.card}>
+      <span className={ui.icon} aria-hidden="true"><IconSkillOutlineRegular size={20} /></span>
+      <div className={ui.main}>
+        <span className={ui.title}>
+          <a className={ui.link} href={skillPageUrl(skill.id)} target="_blank" rel="noopener noreferrer">{skill.folder}</a>
+          {/* Only states that need attention get a tag; unmodified and up to date are the normal case. */}
+          {(local !== 'unchanged' || entry.remote === null || entry.remote.state !== 'up-to-date') && (
+            <span className={css.tags}>
+              {local !== 'unchanged' && <Tag tone="warning">{t(STATE_KEY[local])}</Tag>}
+              {/* No successful check yet (after a Host restart, or a failed check): say so quietly, so it does not read as up to date. */}
+              {entry.remote === null && <Tag tone="quiet">{t('remoteUnchecked')}</Tag>}
+              {entry.remote !== null && entry.remote.state !== 'up-to-date' && (
+                <Tag tone={REMOTE_TONE[entry.remote.state]}>{t(REMOTE_KEY[entry.remote.state])}</Tag>
+              )}
+            </span>
+          )}
+        </span>
+        <span className={ui.meta}>{t('installedMeta', { source: skill.source, time: formatTime(skill.installedAt) })}</span>
       </div>
+      <span ref={actionArea} tabIndex={-1} className={`${ui.end as string} ${css.actions as string}`}>{actions}</span>
       {state.status === 'confirm' && state.action === 'uninstall' && (
         <ConfirmPanel
-          title={t('uninstallTitle')}
-          message={`${t('confirmUninstallMessage', { name: skill.folder })}${warning}`}
+          title={t('uninstallTitle', { name: skill.folder })}
+          message={t('confirmUninstallMessage', { name: skill.folder })}
+          {...warning}
           confirmLabel={t('confirmUninstall')}
+          danger
           cancelLabel={t('cancel')}
+          closeLabel={t('close')}
+          returnFocus={() => actionArea.current}
           onConfirm={() => uninstall({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
       )}
       {state.status === 'confirm' && state.action === 'update' && (
         <ConfirmPanel
-          title={t('updateTitle')}
-          message={`${t('confirmUpdateMessage', { name: skill.folder })}${warning}`}
+          title={t('updateTitle', { name: skill.folder })}
+          message={t('confirmUpdateMessage', { name: skill.folder })}
+          {...warning}
           confirmLabel={t('confirmUpdate')}
+          danger={state.local !== 'unchanged'}
           cancelLabel={t('cancel')}
+          closeLabel={t('close')}
+          returnFocus={() => actionArea.current}
           onConfirm={() => update({ id: skill.id, confirmed: true, ...state.local === 'unchanged' ? {} : { discardEdits: true } })}
           onCancel={() => setState({ status: 'idle' })}
         />
       )}
       {state.status === 'failed' && (
-        <div role="alert" style={{ fontSize: 12 }}>
-          {state.error.code === 'skills-sh/not-found' ? t('sourceGone') : t('actionFailed', { message: state.error.message })}{' '}
-          <button type="button" style={ROW_BUTTON} onClick={state.retry}>{t('retry')}</button>
+        <div className={css.cardFailure}>
+          <p role="alert" className={ui.error}>
+            <StateDot state="error" />
+            {state.error.code === 'skills-sh/not-found' ? t('sourceGone') : t('actionFailed', { message: state.error.message })}
+          </p>
+          <Button variant="outline" size="sm" aria-label={t('retryLabel', { name: skill.folder })} onClick={state.retry}>{t('retry')}</Button>
         </div>
       )}
     </li>
@@ -213,7 +249,7 @@ function InstalledRow({ t, api, entry, onChanged }: {
  * @param props - translator, Host API and change listener.
  * @returns the list section.
  */
-export function InstalledList({ t, api, onChanged, onUpdateCount, refreshToken }: InstalledListProps): ReactNode {
+export function InstalledList({ t, api, onChanged, onUpdateCount, refreshToken, onDiscover }: InstalledListProps): ReactNode {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   // The latest load owns the list; a newer one, or unmounting, aborts it.
   const loading = useRef<AbortController>(undefined)
@@ -268,40 +304,50 @@ export function InstalledList({ t, api, onChanged, onUpdateCount, refreshToken }
     onChanged()
   }, [reload, onChanged])
 
+  const checking = check.status === 'checking'
   return (
-    <section aria-label={t('installedTitle')} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" style={ROW_BUTTON} disabled={check.status === 'checking'} aria-busy={check.status === 'checking'} onClick={checkUpdates}>
-          {check.status === 'checking' ? t('checking') : t('checkUpdates')}
-        </button>
-        {check.status === 'done' && <span style={{ fontSize: 12, opacity: 0.7 }}>{t('lastChecked', { time: formatTime(check.checkedAt) })}</span>}
+    <section aria-label={t('installedTitle')} className={css.section}>
+      <div className={css.toolbar}>
+        <Button variant="ghost" size="sm" disabled={checking} aria-busy={checking}
+          icon={checking ? <StateDot state="ongoing" /> : <IconRefreshOutlineRegular size={14} />} onClick={checkUpdates}>
+          {checking ? t('checking') : t('checkUpdates')}
+        </Button>
+        {check.status === 'done' && <span className={ui.meta}>{t('lastChecked', { time: formatTime(check.checkedAt) })}</span>}
+        {load.status === 'ready' && <UpdateAllControl t={t} api={api} skills={load.skills} onChanged={changed} />}
       </div>
-      {load.status === 'ready' && <UpdateAllControl t={t} api={api} skills={load.skills} onChanged={changed} />}
       {check.status === 'failed' && (
-        <div role="alert" style={{ fontSize: 12 }}>
-          {t('checkFailed', { message: check.message })}{' '}
-          <button type="button" style={ROW_BUTTON} onClick={checkUpdates}>{t('retry')}</button>
+        <div className={ui.failure}>
+          <p role="alert" className={ui.error}><StateDot state="error" />{t('checkFailed', { message: check.message })}</p>
+          <Button variant="outline" size="sm" onClick={checkUpdates}>{t('retry')}</Button>
         </div>
       )}
       {check.status === 'done' && check.failed.length > 0 && (
-        <div role="alert" style={{ fontSize: 12 }}>
-          {t('checkPartlyFailed', { count: check.failed.length })}{' '}
-          <button type="button" style={ROW_BUTTON} onClick={checkUpdates}>{t('retry')}</button>
-          <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
-            {check.failed.map(entry => <li key={entry.id}>{entry.id}: {entry.message}</li>)}
-          </ul>
+        <div role="alert" className={css.notice}>
+          <IconWarningOutlineRegular size={14} aria-hidden="true" />
+          <div className={css.noticeBody}>
+            <span>{t('checkPartlyFailed', { count: check.failed.length })}</span>
+            <ul>{check.failed.map(entry => <li key={entry.id}><span className={css.mono}>{entry.id}</span>: {entry.message}</li>)}</ul>
+            <Button variant="outline" size="sm" onClick={checkUpdates}>{t('retry')}</Button>
+          </div>
         </div>
       )}
-      {load.status === 'loading' && <p role="status" style={{ margin: 0 }}>{t('loading')}</p>}
+      {load.status === 'loading' && <ListSkeleton label={t('loading')} />}
       {load.status === 'failed' && (
-        <div role="alert">
-          <p style={{ margin: 0 }}>{t('installedLoadFailed', { message: load.message })}</p>
-          <button type="button" onClick={reload}>{t('retry')}</button>
+        <div className={ui.failure}>
+          <p role="alert" className={ui.error}><StateDot state="error" />{t('installedLoadFailed', { message: load.message })}</p>
+          <Button variant="outline" size="sm" onClick={reload}>{t('retry')}</Button>
         </div>
       )}
-      {load.status === 'ready' && load.skills.length === 0 && <p style={{ margin: 0, opacity: 0.7 }}>{t('installedEmpty')}</p>}
+      {load.status === 'ready' && load.skills.length === 0 && (
+        <div className={css.empty}>
+          <span className={ui.icon} aria-hidden="true"><IconSkillOutlineRegular size={22} /></span>
+          <p className={css.emptyTitle}>{t('installedEmptyTitle')}</p>
+          <p className={ui.muted}>{t('installedEmpty')}</p>
+          {onDiscover !== undefined && <Button variant="primary" size="sm" onClick={onDiscover}>{t('goDiscover')}</Button>}
+        </div>
+      )}
       {load.status === 'ready' && load.skills.length > 0 && (
-        <ul aria-label={t('installedTitle')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        <ul role="list" aria-label={t('installedTitle')} className={ui.list}>
           {load.skills.map(entry => <InstalledRow key={entry.skill.id} t={t} api={api} entry={entry} onChanged={changed} />)}
         </ul>
       )}

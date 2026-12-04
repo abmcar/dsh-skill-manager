@@ -13,12 +13,16 @@
  *   (see {@link createDescriptionLoader}).
  */
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { Button, IconSearchOutlineRegular, IconSkillOutlineRegular, Input, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, type RpcError, type SearchResponse, type SearchResult } from '../protocol.ts'
 import type { SkillManagerApi } from './api-client.ts'
 import { createDescriptionLoader, isRetryable, type DescriptionLoader, type DescriptionState } from './description-loader.ts'
 import type { SkillManagerKey } from './locales.ts'
 import { sharedSearchCache, type SearchCache } from './search-cache.ts'
+import ui from './entry.module.css'
+import { ListSkeleton } from './ListSkeleton.tsx'
+import css from './SkillSearch.module.css'
 
 type Translate = (key: SkillManagerKey, params?: Record<string, string | number>) => string
 
@@ -32,6 +36,8 @@ export interface SkillSearchProps {
   readonly cache?: SearchCache
   /** Per-result action (for example Install), shown at the end of the row's first line. */
   readonly renderAction?: (result: SearchResult) => ReactNode
+  /** Told the Skill IDs the results list whenever they change (none while no results show). */
+  readonly onListed?: (ids: ReadonlySet<string>) => void
 }
 
 /** Estimated row height before a row is measured: a name line plus a two-line description. */
@@ -80,12 +86,14 @@ function filterResults(results: readonly SearchResult[], keyword: string): reado
 }
 
 function descriptionDetail(t: Translate, description: DescriptionState | undefined, retry: () => void): ReactNode {
-  const muted = { opacity: 0.6 }
-  if (description === undefined || description.status === 'loading') return <span style={muted}>{t('descriptionLoading')}</span>
+  // A quiet placeholder line while loading, as on DSH's skeleton lists; the text is for assistive technology.
+  if (description === undefined || description.status === 'loading') {
+    return <span className={`${ui.skeletonBar as string} ${ui.skeletonDescription as string} ${ui.skeletonFill as string}`}><span className={ui.visuallyHidden}>{t('descriptionLoading')}</span></span>
+  }
   if (description.status === 'ready') {
     return description.value.description === null
-      ? <span style={muted}>{t('descriptionUnavailable')}</span>
-      : <span>{description.value.description}</span>
+      ? <span className={css.descriptionNote}>{t('descriptionUnavailable')}</span>
+      : <span className={css.description}>{description.value.description}</span>
   }
   const reasons = {
     'not-found': t('descriptionMissing'),
@@ -94,20 +102,20 @@ function descriptionDetail(t: Translate, description: DescriptionState | undefin
     'bad-response': t('descriptionBadResponse'),
     'other': t('descriptionFailed', { message: description.message }),
   }
-  const linkButton = { padding: 0, border: 'none', background: 'none', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }
   return (
-    <span style={muted}>
+    <span className={css.descriptionNote}>
       {reasons[description.reason]}
       {isRetryable(description.reason) && (
         <>
           {' '}
-          <button type="button" style={linkButton} onClick={retry}>{t('retry')}</button>
+          <button type="button" className={css.textButton} onClick={retry}>{t('retry')}</button>
         </>
       )}
     </span>
   )
 }
 
+/** One result as a DSH entry card: icon frame, name, description and meta line, and the action at the end. */
 function ResultRow({ t, result, description, retry, action }: {
   readonly t: Translate
   readonly action: ReactNode
@@ -117,22 +125,22 @@ function ResultRow({ t, result, description, retry, action }: {
 }): ReactNode {
   const installs = description?.status === 'ready' ? description.value.installs ?? result.installs : result.installs
   return (
-    <>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        {/* Only Installable skills have a skills.sh page (ADR-0001). */}
-        {result.installable
-          ? <a href={result.pageUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{result.name}</a>
-          : <span style={{ fontWeight: 600 }}>{result.name}</span>}
-        <span style={{ opacity: 0.7, fontSize: 12 }}>{result.source}</span>
-        <span style={{ opacity: 0.7, fontSize: 12, marginLeft: 'auto' }}>{t('installs', { count: formatCount(installs) })}</span>
-        {action}
-      </div>
-      <div style={{ fontSize: 13 }}>
+    <div className={ui.card}>
+      <span className={ui.icon} aria-hidden="true"><IconSkillOutlineRegular size={20} /></span>
+      <div className={ui.main}>
+        <span className={ui.title}>
+          {/* Only Installable skills have a skills.sh page (ADR-0001). */}
+          {result.installable
+            ? <a className={ui.link} href={result.pageUrl} target="_blank" rel="noopener noreferrer">{result.name}</a>
+            : result.name}
+        </span>
         {result.installable
           ? descriptionDetail(t, description, () => retry(result.id))
-          : <span style={{ opacity: 0.6 }}>{t('notInstallable')}</span>}
+          : <span className={css.descriptionNote}>{t('notInstallable')}</span>}
+        <span className={ui.meta}>{t('resultMeta', { source: result.source, installs: t('installs', { count: formatCount(installs) }) })}</span>
       </div>
-    </>
+      {action !== undefined && <div className={ui.end}>{action}</div>}
+    </div>
   )
 }
 
@@ -176,16 +184,8 @@ function ResultList({ t, results, keyword, busy, loader, renderAction }: {
   useEffect(() => () => { loader.show([]) }, [loader])
 
   return (
-    <div
-      ref={viewport}
-      data-results-viewport=""
-      style={{ maxHeight: 'min(60vh, 480px)', overflowY: 'auto', opacity: busy ? 0.7 : 1, transition: 'opacity 120ms' }}
-    >
-      <ul
-        aria-label={t('resultsLabel')}
-        aria-busy={busy}
-        style={{ listStyle: 'none', margin: 0, padding: 0, position: 'relative', height: virtualizer.getTotalSize() }}
-      >
+    <div ref={viewport} data-results-viewport="" className={css.viewport} aria-busy={busy}>
+      <ul role="list" aria-label={t('resultsLabel')} aria-busy={busy} className={ui.list} style={{ height: virtualizer.getTotalSize() }}>
         {items.map((item) => {
           const result = results[item.index]!
           return (
@@ -196,11 +196,9 @@ function ResultList({ t, results, keyword, busy, loader, renderAction }: {
               ref={virtualizer.measureElement}
               aria-setsize={results.length}
               aria-posinset={item.index + 1}
-              style={{
-                position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)`,
-                display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 0', boxSizing: 'border-box',
-                borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
-              }}
+              className={css.row}
+              // Position from the virtual list: the only inline style left.
+              style={{ transform: `translateY(${item.start}px)` }}
             >
               <ResultRow t={t} result={result} description={descriptions.get(result.id)} retry={loader.retry} action={renderAction?.(result)} />
             </li>
@@ -216,7 +214,7 @@ function ResultList({ t, results, keyword, busy, loader, renderAction }: {
  * @param props - translator, Host API, debounce and cache.
  * @returns the search section.
  */
-export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, renderAction }: SkillSearchProps): ReactNode {
+export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, renderAction, onListed }: SkillSearchProps): ReactNode {
   const cache = useMemo(() => cacheProp ?? sharedSearchCache(api), [api, cacheProp])
   const loader = useMemo(() => createDescriptionLoader(api), [api])
   useEffect(() => () => { loader.stop() }, [loader])
@@ -290,31 +288,27 @@ export function SkillSearch({ t, api, debounceMs = 150, cache: cacheProp, render
   }
 
   const rows = answer?.results ?? interim
+  useEffect(() => { onListed?.(new Set(rows?.map(row => row.id))) }, [rows, onListed])
   const pending = searchable && outcome === undefined
 
   return (
-    <section aria-labelledby="skill-search-title" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <h3 id="skill-search-title" style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>{t('searchTitle')}</h3>
-      <input
-        type="search"
-        value={input}
-        onChange={event => setInput(event.target.value)}
-        placeholder={t('searchPlaceholder')}
-        aria-label={t('searchLabel')}
-        style={{ padding: '6px 8px', font: 'inherit' }}
-      />
-      {keyword === '' && <p style={{ margin: 0, opacity: 0.7 }}>{t('searchHint')}</p>}
-      {keyword !== '' && keyword.length < MIN_QUERY_LENGTH && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooShort')}</p>}
-      {keyword.length > MAX_QUERY_LENGTH && <p style={{ margin: 0, opacity: 0.7 }}>{t('queryTooLong', { max: MAX_QUERY_LENGTH })}</p>}
-      {pending && <p role="status" style={{ margin: 0, fontSize: rows === undefined ? undefined : 12, opacity: rows === undefined ? 1 : 0.7 }}>{t('searching')}</p>}
+    <section aria-label={t('searchTitle')} className={css.section}>
+      <Input type="search" icon={<IconSearchOutlineRegular size={14} />} value={input}
+        placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')} onChange={event => setInput(event.target.value)} />
+      {keyword === '' && <p className={ui.muted}>{t('searchHint')}</p>}
+      {keyword !== '' && keyword.length < MIN_QUERY_LENGTH && <p className={ui.muted}>{t('queryTooShort')}</p>}
+      {keyword.length > MAX_QUERY_LENGTH && <p className={ui.muted}>{t('queryTooLong', { max: MAX_QUERY_LENGTH })}</p>}
+      {/* A first search shows the skeleton; a refinement dims the rows already on screen instead. */}
+      {pending && rows === undefined && <ListSkeleton label={t('searching')} />}
+      {pending && rows !== undefined && <p role="status" className={ui.visuallyHidden}>{t('searching')}</p>}
       {outcome?.status === 'failed' && (
-        <div role="alert">
-          <p style={{ margin: 0 }}>{failureText(t, outcome.error)}</p>
-          <button type="button" onClick={retry}>{t('retry')}</button>
+        <div className={ui.failure}>
+          <p role="alert" className={ui.error}><StateDot state="error" />{failureText(t, outcome.error)}</p>
+          <Button variant="outline" size="sm" onClick={retry}>{t('retry')}</Button>
         </div>
       )}
       {answer !== undefined && answer.results.length === 0 && (
-        <p style={{ margin: 0 }}>{t('noResults', { query: answer.query })}</p>
+        <p className={ui.muted}>{t('noResults', { query: answer.query })}</p>
       )}
       {rows !== undefined && rows.length > 0 && (
         <ResultList t={t} results={rows} keyword={keyword} busy={answer === undefined} loader={loader} renderAction={renderAction} />
