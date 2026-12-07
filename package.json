@@ -1,6 +1,6 @@
 {
   "name": "dsh-skill-manager",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "DSH WebUI plugin: find skills on skills.sh and manage the ones installed in the DSH skill directory",
   "license": "MIT",
   "type": "module",
